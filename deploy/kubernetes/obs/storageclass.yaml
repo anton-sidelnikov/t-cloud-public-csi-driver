@@ -1,0 +1,13 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: tcloud-public-obs
+provisioner: csi.obs.tcloudpublic.com
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+# bucketType: pfs (parallel file system, default) or object.
+# deleteData: "true" deletes the objects of the bucket with the volume.
+# parameters:
+#   bucketType: pfs
+#   deleteData: "false"

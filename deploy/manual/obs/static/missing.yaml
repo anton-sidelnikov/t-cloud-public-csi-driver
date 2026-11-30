@@ -1,0 +1,30 @@
+# A bound static volume of a bucket that does not exist, for the health monitor check.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: obs-manual-static-missing
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: tcloud-public-csi-manual-obs
+    name: obs-static-missing
+  csi:
+    driver: csi.obs.tcloudpublic.com
+    volumeHandle: tcpcsi-manual-missing-bucket
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: obs-static-missing
+  namespace: tcloud-public-csi-manual-obs
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: obs-manual-static-missing
+  resources:
+    requests:
+      storage: 1Gi

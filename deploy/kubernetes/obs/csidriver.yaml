@@ -1,0 +1,11 @@
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  name: csi.obs.tcloudpublic.com
+spec:
+  attachRequired: false
+  podInfoOnMount: false
+  # Ownership is set with the uid and gid mount options.
+  fsGroupPolicy: None
+  volumeLifecycleModes:
+    - Persistent
