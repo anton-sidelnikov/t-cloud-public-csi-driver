@@ -1,0 +1,24 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tcloud-public-csi-mounter-role
+  namespace: tcloud-public-csi-system
+rules:
+  # The node plugin runs a mounter pod per staged volume and reads its own pod for the image.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tcloud-public-csi-mounter-binding
+  namespace: tcloud-public-csi-system
+subjects:
+  - kind: ServiceAccount
+    name: tcloud-public-csi-node-sa
+    namespace: tcloud-public-csi-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tcloud-public-csi-mounter-role

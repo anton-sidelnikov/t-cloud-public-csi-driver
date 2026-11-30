@@ -119,6 +119,10 @@ jobs:
           kubectl -n tcloud-public-csi-gpsfs get all -o wide > .cache/functional/artifacts/gpsfs-resources.txt || true
           kubectl -n tcloud-public-csi-gpsfs logs deployment/tcloud-public-csi-controller-gpsfs -c tcloud-public-csi-driver --tail=500 > .cache/functional/artifacts/gpsfs-controller.log || true
           kubectl -n tcloud-public-csi-gpsfs logs daemonset/tcloud-public-csi-node-gpsfs -c tcloud-public-csi-driver --tail=500 > .cache/functional/artifacts/gpsfs-node.log || true
+          kubectl -n tcloud-public-csi-obs get all -o wide > .cache/functional/artifacts/obs-resources.txt || true
+          kubectl -n tcloud-public-csi-obs logs deployment/tcloud-public-csi-controller-obs -c tcloud-public-csi-driver --tail=500 > .cache/functional/artifacts/obs-controller.log || true
+          kubectl -n tcloud-public-csi-obs logs daemonset/tcloud-public-csi-node-obs -c tcloud-public-csi-driver --tail=500 > .cache/functional/artifacts/obs-node.log || true
+          kubectl -n tcloud-public-csi-obs logs -l app.kubernetes.io/name=tcloud-public-csi-mounter --tail=500 --prefix > .cache/functional/artifacts/obs-mounters.log || true
 
       - name: Upload diagnostics
         if: always()

@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tcloud-public-csi-controller
+  namespace: tcloud-public-csi-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: csi-provisioner
+          args:
+            - --csi-address=$(ADDRESS)
+            - --leader-election
+            - --leader-election-namespace=$(POD_NAMESPACE)
+            # Deleting the data of a bucket can take a while; it continues on retries.
+            - --timeout=5m
+        - name: csi-attacher
+          $patch: delete
+        - name: csi-snapshotter
+          $patch: delete
+        - name: tcloud-public-csi-driver
+          env:
+            - name: CSI_BACKEND
+              value: obs
+            # OBS uses OS_ACCESS_KEY and OS_SECRET_KEY only.
+            - name: OS_AUTH_URL
+              $patch: delete
+            - name: OS_DOMAIN_NAME
+              $patch: delete
+            - name: OS_USERNAME
+              $patch: delete
+            - name: OS_PASSWORD
+              $patch: delete
+            - name: OS_PROJECT_ID
+              $patch: delete
+            - name: OS_PROJECT_NAME
+              $patch: delete
+            - name: OS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_ACCESS_KEY
+            - name: OS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_SECRET_KEY
+            - name: OS_SECURITY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_SECURITY_TOKEN
+                  optional: true
+            - name: OS_OBS_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_OBS_ENDPOINT
+                  optional: true

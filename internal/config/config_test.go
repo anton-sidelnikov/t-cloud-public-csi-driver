@@ -215,3 +215,38 @@ func TestFromEnvGPSFSNodeNeedsNoCredentials(t *testing.T) {
 		})
 	}
 }
+
+func TestFromEnvOBSRequirements(t *testing.T) {
+	keys := map[string]string{"OS_ACCESS_KEY": "ak", "OS_SECRET_KEY": "sk"}
+	mounter := map[string]string{"CSI_MODE": ModeNode, "CSI_MOUNTER_IMAGE": "driver:1", "CSI_NAMESPACE": "csi"}
+	noImage := map[string]string{"CSI_MOUNTER_IMAGE": ""}
+	tests := map[string]struct {
+		env     []map[string]string
+		wantErr bool
+	}{
+		"controller with keys":    {env: []map[string]string{keys}},
+		"password only":           {env: []map[string]string{{"OS_AUTH_URL": "https://iam.example.com/v3", "OS_USERNAME": "u", "OS_PASSWORD": "p", "OS_PROJECT_NAME": "demo"}}, wantErr: true},
+		"node with mounter":       {env: []map[string]string{keys, mounter}},
+		"node with own pod image": {env: []map[string]string{keys, mounter, noImage, {"CSI_POD_NAME": "node-x"}}},
+		"node without image":      {env: []map[string]string{keys, mounter, noImage}, wantErr: true},
+		"node without namespace":  {env: []map[string]string{keys, mounter, {"CSI_NAMESPACE": ""}}, wantErr: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("CSI_BACKEND", BackendOBS)
+			t.Setenv("OS_REGION", "eu-de")
+			for _, env := range tt.env {
+				for key, value := range env {
+					t.Setenv(key, value)
+				}
+			}
+			cfg, err := FromEnv()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("FromEnv error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && (cfg.DriverName != "csi.obs.tcloudpublic.com" || cfg.MounterSecret != "tcloud-public-csi-cloud-config") {
+				t.Fatalf("unexpected config %+v", cfg)
+			}
+		})
+	}
+}

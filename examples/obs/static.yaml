@@ -1,0 +1,47 @@
+# An existing OBS bucket used as a read-only volume. Replace BUCKET with the
+# bucket name; use BUCKET:team-a to mount only the objects under "team-a/".
+# The keys in the cloud secret must have access to the bucket. Existing buckets
+# are never deleted by the driver, so use the Retain reclaim policy.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: obs-existing
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  csi:
+    driver: csi.obs.tcloudpublic.com
+    volumeHandle: BUCKET
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: obs-existing
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: obs-existing
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: obs-existing
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: [sh, -c, "ls -la /data && tail -f /dev/null"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+          readOnly: true
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: obs-existing

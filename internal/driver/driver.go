@@ -15,9 +15,11 @@ import (
 	backendapi "t-cloud-public-csi-driver/internal/backend"
 	backendevs "t-cloud-public-csi-driver/internal/backend/evs"
 	backendgpsfs "t-cloud-public-csi-driver/internal/backend/gpsfs"
+	backendobs "t-cloud-public-csi-driver/internal/backend/obs"
 	backendsfsturbo "t-cloud-public-csi-driver/internal/backend/sfsturbo"
 	"t-cloud-public-csi-driver/internal/cloud/evs"
 	"t-cloud-public-csi-driver/internal/cloud/gpsfs"
+	"t-cloud-public-csi-driver/internal/cloud/obs"
 	"t-cloud-public-csi-driver/internal/cloud/sfsturbo"
 	"t-cloud-public-csi-driver/internal/config"
 )
@@ -115,6 +117,12 @@ func loadBackend(cfg config.Config, authOpts golangsdk.AuthOptions) (backendapi.
 			return nil, nil, err
 		}
 		return backendgpsfs.New(cfg.Region), service, nil
+	case config.BackendOBS:
+		service, err := obs.NewService(cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		return backendobs.New(cfg.Region, cfg.OBSEndpoint), service, nil
 	default:
 		return nil, nil, fmt.Errorf("unsupported CSI_BACKEND %q", cfg.Backend)
 	}

@@ -17,9 +17,12 @@ func Validate(driver Driver, service Service) error {
 
 	_, isBlock := driver.(BlockDriver)
 	_, isShare := driver.(FileShareDriver)
-	if isBlock == isShare {
-		return fmt.Errorf("backend %s must implement exactly one of BlockDriver or FileShareDriver", driver.Name())
+	_, isFUSE := driver.(FUSEDriver)
+	if count(isBlock, isShare, isFUSE) != 1 {
+		return fmt.Errorf("backend %s must implement exactly one of BlockDriver, FileShareDriver or FUSEDriver", driver.Name())
 	}
+	// FUSE volumes are mounted like file shares: no attach and no node expansion.
+	isShare = isShare || isFUSE
 
 	controllerCaps := driver.ControllerCapabilities()
 	nodeCaps := driver.NodeCapabilities()
@@ -61,4 +64,14 @@ func Validate(driver Driver, service Service) error {
 	}
 
 	return nil
+}
+
+func count(values ...bool) int {
+	n := 0
+	for _, value := range values {
+		if value {
+			n++
+		}
+	}
+	return n
 }

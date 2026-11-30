@@ -1,0 +1,61 @@
+# An OBS parallel file system bucket shared by two pods (ReadWriteMany). Empty
+# directories are not kept after the volume is mounted again. The
+# requested size is the bucket quota. Files are owned by uid/gid 1000 through
+# the mount options. With deleteData: "true", the objects in the bucket are
+# deleted together with the volume.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: obs-pfs
+provisioner: csi.obs.tcloudpublic.com
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  bucketType: pfs
+  deleteData: "true"
+mountOptions:
+  - uid=1000
+  - gid=1000
+  - file-mode=0664
+  - dir-mode=0775
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: obs-shared
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: obs-pfs
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: obs-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: obs-app
+  template:
+    metadata:
+      labels:
+        app: obs-app
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: [sh, -c, "echo $(hostname) >> /data/hosts.txt && tail -f /dev/null"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: obs-shared

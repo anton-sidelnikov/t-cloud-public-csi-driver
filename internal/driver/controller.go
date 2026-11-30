@@ -23,15 +23,26 @@ type controllerServer struct {
 	driver  backend.Driver
 	service backend.Service
 	logger  *slog.Logger
+	// deleteData is set for services that implement backend.DataDeleter.
+	deleteData deleteDataLookup
 }
 
 func newControllerServer(cfg config.Config, driver backend.Driver, service backend.Service) *controllerServer {
-	return &controllerServer{
+	s := &controllerServer{
 		cfg:     cfg,
 		driver:  driver,
 		service: service,
 		logger:  slog.Default().With("component", "controller", "backend", cfg.Backend),
 	}
+	if _, ok := service.(backend.DataDeleter); ok && cfg.Mode != config.ModeNode {
+		lookup, err := newDeleteDataLookup(cfg.DriverName)
+		if err != nil {
+			s.logger.Warn("deleting volumes with data is disabled", "error", err)
+		} else {
+			s.deleteData = lookup
+		}
+	}
+	return s
 }
 
 func (s *controllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequest) (*csi.CreateVolumeResponse, error) {
@@ -88,7 +99,19 @@ func (s *controllerServer) DeleteVolume(ctx context.Context, req *csi.DeleteVolu
 	logger := s.loggerOrDefault().With("volume_id", req.GetVolumeId())
 	logger.Info("delete volume requested")
 
-	if err := s.service.DeleteVolume(ctx, req.GetVolumeId()); err != nil {
+	deleteVolume := s.service.DeleteVolume
+	if deleter, ok := s.service.(backend.DataDeleter); ok && s.deleteData != nil {
+		deleteData, err := s.deleteData.DeleteData(ctx, req.GetVolumeId())
+		if err != nil {
+			logger.Error("look up delete data request failed", "error", err)
+			return nil, status.Errorf(codes.Internal, "delete volume: %v", err)
+		}
+		if deleteData {
+			logger.Info("deleting volume with its data")
+			deleteVolume = deleter.DeleteVolumeWithData
+		}
+	}
+	if err := deleteVolume(ctx, req.GetVolumeId()); err != nil {
 		logger.Error("delete volume failed", "error", err)
 		return nil, status.Errorf(volumeErrorCode(err), "delete volume: %v", err)
 	}

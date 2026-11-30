@@ -37,6 +37,8 @@ type Volume struct {
 	HPCBandwidth string
 	// KMSKeyID is the encryption key of a file share, empty if it is not encrypted.
 	KMSKeyID string
+	// DeleteData is set for volumes created with CreateVolumeRequest.DeleteData.
+	DeleteData bool
 	// Condition is the health of the volume, reported with VOLUME_CONDITION.
 	Condition VolumeCondition
 }
@@ -70,6 +72,8 @@ type CreateVolumeRequest struct {
 	// SFS Turbo file system type: expand_type (bandwidth or hpc) and hpc_bw.
 	ExpandType   string
 	HPCBandwidth string
+	// DeleteData requests that the data is deleted with the volume, see DataDeleter.
+	DeleteData bool
 }
 
 type Snapshot struct {
@@ -119,8 +123,40 @@ type Snapshotter interface {
 	ListSnapshots(context.Context, ListSnapshotsRequest) ([]*Snapshot, error)
 }
 
+// DataDeleter is implemented by services that can delete volumes together with their
+// data. Service.DeleteVolume refuses to delete volumes that contain data. The controller
+// calls DeleteVolumeWithData instead when the PersistentVolume of the volume requests it
+// (DeleteDataKey).
+type DataDeleter interface {
+	DeleteVolumeWithData(context.Context, string) error
+}
+
+// DeleteDataKey is the volume context key that requests DataDeleter.DeleteVolumeWithData.
+// The PersistentVolume annotation "<driver name>/delete-data" takes precedence.
+const DeleteDataKey = "deleteData"
+
+// DeleteDataAnnotation returns the PersistentVolume annotation that requests or refuses
+// DataDeleter.DeleteVolumeWithData.
+func DeleteDataAnnotation(driverName string) string {
+	return driverName + "/delete-data"
+}
+
+// VolumeUsage is the usage of a volume as reported by the cloud. TotalBytes is 0 if the
+// volume has no size limit.
+type VolumeUsage struct {
+	TotalBytes int64
+	UsedBytes  int64
+	Objects    int64
+}
+
+// UsageGetter is implemented by services whose node plugin reports volume usage from the
+// cloud, because the mounted file system does not know it (NodeGetVolumeStats).
+type UsageGetter interface {
+	VolumeUsage(context.Context, string) (VolumeUsage, error)
+}
+
 // Driver describes the CSI behavior of a backend. Every backend must implement
-// exactly one of BlockDriver or FileShareDriver.
+// exactly one of BlockDriver, FileShareDriver or FUSEDriver.
 type Driver interface {
 	Name() string
 	// TopologyKey returns the node label used for volume topology. An empty key
@@ -159,4 +195,38 @@ type ShareMount struct {
 	Source  string
 	FSType  string
 	Options []string
+}
+
+// FUSEDriver is implemented by backends whose volumes are mounted by a FUSE client. The
+// node plugin runs the client in a mounter pod on the node, so that mounts survive
+// restarts of the node plugin.
+type FUSEDriver interface {
+	Driver
+	// FUSEMount returns the client command for a volume; the node appends the mount point.
+	// mountFlags are the mount options of the volume. It wraps ErrVolumeTypeUnknown when
+	// the command depends on a volume type that is not in the volume context (statically
+	// provisioned volumes); the node then looks the volume up with VolumeGetter and
+	// retries with the volume context of the found volume.
+	FUSEMount(volumeID string, volumeContext map[string]string, mountFlags []string, readOnly bool) (FUSEMount, error)
+}
+
+// ErrVolumeTypeUnknown is wrapped by FUSEDriver.FUSEMount, see there.
+var ErrVolumeTypeUnknown = errors.New("volume type is not in the volume context")
+
+// FUSEMount describes the FUSE client process of a volume.
+type FUSEMount struct {
+	Command []string
+	// FSType is the file system type of the mount in /proc/self/mountinfo, for example
+	// fuse.geesefs.
+	FSType string
+	// SecretEnv are environment variables of the client set from keys of the driver
+	// cloud secret.
+	SecretEnv []SecretEnv
+}
+
+// SecretEnv is an environment variable set from a key of the driver cloud secret.
+type SecretEnv struct {
+	Name     string
+	Key      string
+	Optional bool
 }

@@ -14,7 +14,7 @@ KUSTOMIZE_DIR := ./deploy/kubernetes
 FUNCTIONAL_TF_DIR := ./test/functional/terraform
 FUNCTIONAL_CACHE_DIR := $(CURDIR)/.cache/functional
 FUNCTIONAL_KUBECONFIG := $(FUNCTIONAL_CACHE_DIR)/kubeconfig
-FUNCTIONAL_PACKAGES ?= ./test/functional/evs ./test/functional/sfsturbo ./test/functional/gpsfs
+FUNCTIONAL_PACKAGES ?= ./test/functional/evs ./test/functional/sfsturbo ./test/functional/gpsfs ./test/functional/obs
 FUNCTIONAL_TF_OUTPUT := terraform -chdir=$(FUNCTIONAL_TF_DIR) output -raw
 VERSION ?= dev
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
@@ -164,6 +164,7 @@ functional-cleanup-shares:
 	status=0; \
 	go run -tags=functional ./test/functional/cleanup/gpsfs -vpc-id "$$vpc_id" || status=1; \
 	go run -tags=functional ./test/functional/cleanup/sfsturbo -vpc-id "$$vpc_id" || status=1; \
+	go run -tags=functional ./test/functional/cleanup/obs || status=1; \
 	exit $$status
 
 .PHONY: functional-infra-down

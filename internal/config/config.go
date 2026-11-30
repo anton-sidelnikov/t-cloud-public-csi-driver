@@ -12,6 +12,7 @@ const (
 	BackendEVS      = "evs"
 	BackendSFSTurbo = "sfsturbo"
 	BackendGPSFS    = "gpsfs"
+	BackendOBS      = "obs"
 
 	defaultBackend = BackendEVS
 
@@ -27,6 +28,7 @@ var backendDriverNames = map[string]string{
 	BackendEVS:      "csi.evs.tcloudpublic.com",
 	BackendSFSTurbo: "csi.sfsturbo.tcloudpublic.com",
 	BackendGPSFS:    "csi.gpsfs.tcloudpublic.com",
+	BackendOBS:      "csi.obs.tcloudpublic.com",
 }
 
 type Config struct {
@@ -45,8 +47,9 @@ type Config struct {
 	ProjectID   string `env:"OS_PROJECT_ID"`
 	ProjectName string `env:"OS_PROJECT_NAME"`
 
-	// Optional AK/SK for General Purpose SFS. When set, OS_AUTH_URL, OS_USERNAME, OS_PASSWORD
-	// and the project are not needed; when unset, temporary AK/SK are issued with them.
+	// AK/SK for General Purpose SFS and OBS. When set, OS_AUTH_URL, OS_USERNAME, OS_PASSWORD
+	// and the project are not needed; when unset, General Purpose SFS issues temporary AK/SK
+	// with them. OBS requires them.
 	AccessKey     string `env:"OS_ACCESS_KEY"`
 	SecretKey     string `env:"OS_SECRET_KEY"`
 	SecurityToken string `env:"OS_SECURITY_TOKEN"`
@@ -55,6 +58,14 @@ type Config struct {
 	VPCID           string `env:"OS_VPC_ID"`
 	SubnetID        string `env:"OS_SUBNET_ID"`
 	SecurityGroupID string `env:"OS_SECURITY_GROUP_ID"`
+
+	// OBS: API endpoint (default https://obs.<region>.otc.t-systems.com) and, in the node
+	// plugin, the mounter pods: image, namespace and the cloud secret they read AK/SK from.
+	OBSEndpoint   string `env:"OS_OBS_ENDPOINT"`
+	MounterImage  string `env:"CSI_MOUNTER_IMAGE"`
+	Namespace     string `env:"CSI_NAMESPACE"`
+	PodName       string `env:"CSI_POD_NAME"`
+	MounterSecret string `env:"CSI_MOUNTER_SECRET" envDefault:"tcloud-public-csi-cloud-config"`
 
 	MaxVolumesPerNode int64         `env:"CSI_MAX_VOLUMES_PER_NODE" envDefault:"32"`
 	Timeout           time.Duration `env:"CSI_REQUEST_TIMEOUT" envDefault:"2m"`
@@ -89,6 +100,14 @@ func FromEnv() (Config, error) {
 	if cfg.SecurityToken != "" && cfg.AccessKey == "" {
 		return Config{}, fmt.Errorf("OS_SECURITY_TOKEN requires OS_ACCESS_KEY and OS_SECRET_KEY")
 	}
+	if cfg.Backend == BackendOBS {
+		if cfg.AccessKey == "" {
+			return Config{}, fmt.Errorf("OS_ACCESS_KEY and OS_SECRET_KEY are required for OBS")
+		}
+		if cfg.Mode == ModeNode && (cfg.Namespace == "" || cfg.MounterSecret == "" || cfg.MounterImage == "" && cfg.PodName == "") {
+			return Config{}, fmt.Errorf("CSI_NAMESPACE, CSI_MOUNTER_SECRET and CSI_MOUNTER_IMAGE or CSI_POD_NAME are required for the OBS node plugin")
+		}
+	}
 	if cfg.UsesAccessKeys() || !cfg.NeedsCredentials() {
 		return cfg, nil
 	}
@@ -109,9 +128,9 @@ func FromEnv() (Config, error) {
 }
 
 // UsesAccessKeys reports whether the backend authenticates only with OS_ACCESS_KEY and
-// OS_SECRET_KEY. Only General Purpose SFS supports this.
+// OS_SECRET_KEY. Only General Purpose SFS and OBS support this.
 func (c Config) UsesAccessKeys() bool {
-	return c.Backend == BackendGPSFS && c.AccessKey != ""
+	return (c.Backend == BackendGPSFS || c.Backend == BackendOBS) && c.AccessKey != ""
 }
 
 // NeedsCredentials reports whether the driver calls the cloud API. The SFS General Purpose
@@ -143,4 +162,9 @@ func (c *Config) normalize() {
 	c.VPCID = strings.TrimSpace(c.VPCID)
 	c.SubnetID = strings.TrimSpace(c.SubnetID)
 	c.SecurityGroupID = strings.TrimSpace(c.SecurityGroupID)
+	c.OBSEndpoint = strings.TrimRight(strings.TrimSpace(c.OBSEndpoint), "/")
+	c.MounterImage = strings.TrimSpace(c.MounterImage)
+	c.Namespace = strings.TrimSpace(c.Namespace)
+	c.PodName = strings.TrimSpace(c.PodName)
+	c.MounterSecret = strings.TrimSpace(c.MounterSecret)
 }

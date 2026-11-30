@@ -1,0 +1,94 @@
+# Read-only static volumes on the bucket of the dynamic claim: the whole bucket and its
+# directory "app". BUCKET is replaced before applying.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: obs-manual-static-root
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: tcloud-public-csi-manual-obs
+    name: obs-static-root
+  csi:
+    driver: csi.obs.tcloudpublic.com
+    volumeHandle: BUCKET
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: obs-manual-static-app
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: ""
+  claimRef:
+    namespace: tcloud-public-csi-manual-obs
+    name: obs-static-app
+  csi:
+    driver: csi.obs.tcloudpublic.com
+    volumeHandle: BUCKET:app
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: obs-static-root
+  namespace: tcloud-public-csi-manual-obs
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: obs-manual-static-root
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: obs-static-app
+  namespace: tcloud-public-csi-manual-obs
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: obs-manual-static-app
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: obs-static
+  namespace: tcloud-public-csi-manual-obs
+spec:
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: busybox:1.36
+      command:
+        - sh
+        - -c
+        - |
+          ls /root-fs /app-dir
+          tail -f /dev/null
+      volumeMounts:
+        - name: root
+          mountPath: /root-fs
+          readOnly: true
+        - name: app
+          mountPath: /app-dir
+          readOnly: true
+  volumes:
+    - name: root
+      persistentVolumeClaim:
+        claimName: obs-static-root
+        readOnly: true
+    - name: app
+      persistentVolumeClaim:
+        claimName: obs-static-app
+        readOnly: true

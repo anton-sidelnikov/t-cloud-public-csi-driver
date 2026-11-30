@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: tcloud-public-csi-node
+  namespace: tcloud-public-csi-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: node-driver-registrar
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubelet-registration-path=/var/lib/kubelet/plugins/csi.obs.tcloudpublic.com/csi.sock
+        - name: tcloud-public-csi-driver
+          env:
+            - name: CSI_BACKEND
+              value: obs
+            # The node plugin runs the bucket clients in mounter pods in its namespace, with
+            # its own image and the keys of the cloud secret.
+            - name: CSI_MODE
+              value: node
+            - name: CSI_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CSI_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OS_AUTH_URL
+              $patch: delete
+            - name: OS_DOMAIN_NAME
+              $patch: delete
+            - name: OS_USERNAME
+              $patch: delete
+            - name: OS_PASSWORD
+              $patch: delete
+            - name: OS_PROJECT_ID
+              $patch: delete
+            - name: OS_PROJECT_NAME
+              $patch: delete
+            # Volume statistics are read from the API.
+            - name: OS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_ACCESS_KEY
+            - name: OS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_SECRET_KEY
+            - name: OS_SECURITY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_SECURITY_TOKEN
+                  optional: true
+            - name: OS_OBS_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_OBS_ENDPOINT
+                  optional: true
+        # hostNetwork: must not collide with the EVS (:9808), SFS Turbo (:9809) and
+        # General Purpose SFS (:9810) node probes.
+        - name: liveness-probe
+          args:
+            - --csi-address=/csi/csi.sock
+            - --http-endpoint=:9811
+      volumes:
+        - name: plugin-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/csi.obs.tcloudpublic.com
+            type: DirectoryOrCreate

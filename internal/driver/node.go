@@ -20,6 +20,7 @@ type nodeServer struct {
 	cfg            config.Config
 	driver         backend.Driver
 	volumeGetter   backend.VolumeGetter
+	usageGetter    backend.UsageGetter
 	nodeIDResolver nodeIDResolver
 	zoneResolver   nodeZoneResolver
 	deviceResolver devicePathResolver
@@ -27,15 +28,18 @@ type nodeServer struct {
 	mounter        nodeMounter
 	deviceManager  nodeDeviceManager
 	statter        volumeStatter
+	fuse           fuseMounter
 }
 
 func newNodeServer(cfg config.Config, driver backend.Driver, service backend.Service) *nodeServer {
 	runner := &execRunner{}
 	getter, _ := service.(backend.VolumeGetter)
-	return &nodeServer{
+	usage, _ := service.(backend.UsageGetter)
+	s := &nodeServer{
 		cfg:            cfg,
 		driver:         driver,
 		volumeGetter:   getter,
+		usageGetter:    usage,
 		nodeIDResolver: newNodeIDResolver(cfg),
 		zoneResolver:   newNodeZoneResolver(cfg),
 		deviceResolver: newDevicePathResolver(cfg),
@@ -44,6 +48,15 @@ func newNodeServer(cfg config.Config, driver backend.Driver, service backend.Ser
 		deviceManager:  newFilesystemManager(runner),
 		statter:        osVolumeStatter{},
 	}
+	if _, ok := driver.(backend.FUSEDriver); ok && cfg.Mode == config.ModeNode {
+		fuse, err := newPodFUSEMounter(cfg, s.mounter)
+		if err != nil {
+			s.logger.Error("FUSE volumes cannot be mounted", "error", err)
+		} else {
+			s.fuse = fuse
+		}
+	}
+	return s
 }
 
 func (s *nodeServer) NodeStageVolume(ctx context.Context, req *csi.NodeStageVolumeRequest) (*csi.NodeStageVolumeResponse, error) {
@@ -58,6 +71,9 @@ func (s *nodeServer) NodeStageVolume(ctx context.Context, req *csi.NodeStageVolu
 	}
 	if shareDriver, ok := s.driver.(backend.FileShareDriver); ok {
 		return s.stageFileShare(ctx, shareDriver, req)
+	}
+	if fuseDriver, ok := s.driver.(backend.FUSEDriver); ok {
+		return s.stageFUSE(ctx, fuseDriver, req)
 	}
 	if req.GetVolumeCapability().GetBlock() != nil {
 		return &csi.NodeStageVolumeResponse{}, nil
@@ -110,6 +126,14 @@ func (s *nodeServer) NodeUnstageVolume(ctx context.Context, req *csi.NodeUnstage
 		return nil, status.Error(codes.InvalidArgument, "staging_target_path is required")
 	}
 
+	if _, ok := s.driver.(backend.FUSEDriver); ok {
+		if s.fuse == nil {
+			return nil, status.Error(codes.FailedPrecondition, "the node plugin cannot run FUSE clients, see its log")
+		}
+		if err := s.fuse.Unmount(ctx, req.GetStagingTargetPath()); err != nil {
+			return nil, status.Errorf(codes.Internal, "stop FUSE client: %v", err)
+		}
+	}
 	if err := s.unpublishPath(ctx, req.GetStagingTargetPath()); err != nil {
 		return nil, err
 	}
@@ -197,7 +221,7 @@ func (s *nodeServer) NodeGetInfo(ctx context.Context, _ *csi.NodeGetInfoRequest)
 	}
 	resp := &csi.NodeGetInfoResponse{NodeId: nodeID}
 	// File shares are not attached to the instance, so the EVS attachment limit does not apply.
-	if _, ok := s.driver.(backend.FileShareDriver); !ok {
+	if _, ok := s.driver.(backend.BlockDriver); ok {
 		resp.MaxVolumesPerNode = s.cfg.MaxVolumesPerNode
 	}
 
@@ -243,7 +267,7 @@ func (s *nodeServer) NodeExpandVolume(ctx context.Context, req *csi.NodeExpandVo
 	if err := s.driver.ValidateVolumeCapability(req.GetVolumeCapability()); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "volume_capability: %v", err)
 	}
-	if _, ok := s.driver.(backend.FileShareDriver); ok {
+	if _, ok := s.driver.(backend.BlockDriver); !ok {
 		return nil, status.Error(codes.Unimplemented, "file shares are expanded by the controller only")
 	}
 	if req.GetVolumeCapability().GetBlock() != nil {
@@ -305,27 +329,71 @@ func (s *nodeServer) stageFileShare(ctx context.Context, shareDriver backend.Fil
 	return &csi.NodeStageVolumeResponse{}, nil
 }
 
-// lookUpShareMount completes the volume context of a statically provisioned volume with
-// the context of the volume as reported by the cloud.
-func (s *nodeServer) lookUpShareMount(ctx context.Context, shareDriver backend.FileShareDriver, req *csi.NodeStageVolumeRequest) (backend.ShareMount, error) {
-	vol, err := s.volumeGetter.GetVolume(ctx, req.GetVolumeId())
-	if errors.Is(err, backend.ErrVolumeNotFound) {
-		return backend.ShareMount{}, status.Errorf(codes.NotFound, "look up volume: %v", err)
+// stageFUSE runs the FUSE client of the volume with the staging path as mount point. Pods
+// then bind mount the staging path in NodePublishVolume.
+func (s *nodeServer) stageFUSE(ctx context.Context, fuseDriver backend.FUSEDriver, req *csi.NodeStageVolumeRequest) (*csi.NodeStageVolumeResponse, error) {
+	if s.fuse == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the node plugin cannot run FUSE clients, see its log")
+	}
+	readOnly := false
+	switch req.GetVolumeCapability().GetAccessMode().GetMode() {
+	case csi.VolumeCapability_AccessMode_SINGLE_NODE_READER_ONLY, csi.VolumeCapability_AccessMode_MULTI_NODE_READER_ONLY:
+		readOnly = true
+	}
+	mountFlags := req.GetVolumeCapability().GetMount().GetMountFlags()
+	mount, err := fuseDriver.FUSEMount(req.GetVolumeId(), req.GetVolumeContext(), mountFlags, readOnly)
+	if errors.Is(err, backend.ErrVolumeTypeUnknown) && s.volumeGetter != nil {
+		var volumeContext map[string]string
+		volumeContext, err = s.lookUpVolumeContext(ctx, fuseDriver, req)
+		if err != nil {
+			return nil, err
+		}
+		mount, err = fuseDriver.FUSEMount(req.GetVolumeId(), volumeContext, mountFlags, readOnly)
 	}
 	if err != nil {
-		return backend.ShareMount{}, status.Errorf(codes.Internal, "look up volume: %v", err)
+		return nil, status.Errorf(codes.InvalidArgument, "FUSE mount: %v", err)
+	}
+	stagingPath := req.GetStagingTargetPath()
+	if err := s.mounter.EnsureDir(stagingPath); err != nil {
+		return nil, status.Errorf(codes.Internal, "ensure staging path: %v", err)
+	}
+	s.loggerOrDefault().Info("mounting FUSE volume", "volume_id", req.GetVolumeId(), "staging_path", stagingPath, "read_only", readOnly)
+	if err := s.fuse.Mount(ctx, req.GetVolumeId(), stagingPath, mount); err != nil {
+		return nil, status.Errorf(codes.Internal, "mount FUSE volume: %v", err)
+	}
+	return &csi.NodeStageVolumeResponse{}, nil
+}
+
+// lookUpShareMount completes the volume context of a statically provisioned file share.
+func (s *nodeServer) lookUpShareMount(ctx context.Context, shareDriver backend.FileShareDriver, req *csi.NodeStageVolumeRequest) (backend.ShareMount, error) {
+	volumeContext, err := s.lookUpVolumeContext(ctx, shareDriver, req)
+	if err != nil {
+		return backend.ShareMount{}, err
+	}
+	return shareDriver.ShareMount(req.GetVolumeId(), volumeContext)
+}
+
+// lookUpVolumeContext completes the volume context of a statically provisioned volume with
+// the context of the volume as reported by the cloud.
+func (s *nodeServer) lookUpVolumeContext(ctx context.Context, driver backend.Driver, req *csi.NodeStageVolumeRequest) (map[string]string, error) {
+	vol, err := s.volumeGetter.GetVolume(ctx, req.GetVolumeId())
+	if errors.Is(err, backend.ErrVolumeNotFound) {
+		return nil, status.Errorf(codes.NotFound, "look up volume: %v", err)
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "look up volume: %v", err)
 	}
 	volumeContext := maps.Clone(req.GetVolumeContext())
 	if volumeContext == nil {
 		volumeContext = map[string]string{}
 	}
-	for key, value := range shareDriver.VolumeContext(vol) {
+	for key, value := range driver.VolumeContext(vol) {
 		if strings.TrimSpace(volumeContext[key]) == "" {
 			volumeContext[key] = value
 		}
 	}
-	s.loggerOrDefault().Info("looked up file share volume context", "volume_id", req.GetVolumeId())
-	return shareDriver.ShareMount(req.GetVolumeId(), volumeContext)
+	s.loggerOrDefault().Info("looked up volume context", "volume_id", req.GetVolumeId())
+	return volumeContext, nil
 }
 
 func (s *nodeServer) blockDriver() (backend.BlockDriver, error) {
