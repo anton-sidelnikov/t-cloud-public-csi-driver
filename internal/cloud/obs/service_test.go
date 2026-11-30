@@ -28,9 +28,12 @@ type fakeBucket struct {
 type fakeAPI struct {
 	buckets   map[string]*fakeBucket
 	createErr error
-	pageSize  int
-	deletes   int
-	aborts    int
+	// ownedConflict answers BucketAlreadyOwnedByYou for an existing bucket; OBS answers
+	// success instead.
+	ownedConflict bool
+	pageSize      int
+	deletes       int
+	aborts        int
 }
 
 func newFakeAPI() *fakeAPI {
@@ -56,7 +59,10 @@ func (f *fakeAPI) CreateBucket(_ context.Context, name, _ string, pfs bool) erro
 		return f.createErr
 	}
 	if _, ok := f.buckets[name]; ok {
-		return obsErr(http.StatusConflict, codeAlreadyOwnedByYou)
+		if f.ownedConflict {
+			return obsErr(http.StatusConflict, codeAlreadyOwnedByYou)
+		}
+		return nil
 	}
 	f.buckets[name] = &fakeBucket{pfs: pfs, objects: map[string]bool{}}
 	return nil
@@ -167,28 +173,31 @@ func testService(api bucketAPI) *Service {
 }
 
 func TestCreateVolume(t *testing.T) {
-	api := newFakeAPI()
-	svc := testService(api)
-	ctx := context.Background()
+	for _, ownedConflict := range []bool{false, true} {
+		api := newFakeAPI()
+		api.ownedConflict = ownedConflict
+		svc := testService(api)
+		ctx := context.Background()
 
-	vol, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-1", SizeBytes: 5, VolumeType: "pfs", DeleteData: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if vol.ID != "pvc-1" || vol.VolumeType != "pfs" || !vol.DeleteData || !api.buckets["pvc-1"].pfs || api.buckets["pvc-1"].quota != 5 {
-		t.Fatalf("unexpected volume %+v, bucket %+v", vol, api.buckets["pvc-1"])
-	}
+		vol, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-1", SizeBytes: 5, VolumeType: "pfs", DeleteData: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if vol.ID != "pvc-1" || vol.VolumeType != "pfs" || !vol.DeleteData || !api.buckets["pvc-1"].pfs || api.buckets["pvc-1"].quota != 5 {
+			t.Fatalf("unexpected volume %+v, bucket %+v", vol, api.buckets["pvc-1"])
+		}
 
-	if _, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-1", SizeBytes: 5, VolumeType: "pfs"}); err != nil {
-		t.Fatalf("retry failed: %v", err)
-	}
-	if _, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-1", VolumeType: "object"}); !errors.Is(err, backend.ErrVolumeAlreadyExists) {
-		t.Fatalf("type mismatch error = %v", err)
-	}
+		if _, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-1", SizeBytes: 5, VolumeType: "pfs"}); err != nil {
+			t.Fatalf("ownedConflict=%t: retry failed: %v", ownedConflict, err)
+		}
+		if _, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-1", VolumeType: "object"}); !errors.Is(err, backend.ErrVolumeAlreadyExists) {
+			t.Fatalf("ownedConflict=%t: type mismatch error = %v", ownedConflict, err)
+		}
 
-	api.createErr = obsErr(http.StatusConflict, codeNameTaken)
-	if _, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-2"}); !errors.Is(err, backend.ErrVolumeAlreadyExists) {
-		t.Fatalf("name taken error = %v", err)
+		api.createErr = obsErr(http.StatusConflict, codeNameTaken)
+		if _, err := svc.CreateVolume(ctx, backend.CreateVolumeRequest{Name: "pvc-2"}); !errors.Is(err, backend.ErrVolumeAlreadyExists) {
+			t.Fatalf("name taken error = %v", err)
+		}
 	}
 }
 

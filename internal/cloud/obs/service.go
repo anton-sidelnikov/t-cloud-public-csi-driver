@@ -217,8 +217,8 @@ func (s *Service) CreateVolume(ctx context.Context, req backend.CreateVolumeRequ
 	logger.Info("creating OBS bucket")
 	err := s.api.CreateBucket(ctx, req.Name, s.cfg.Region, pfs)
 	switch {
-	case err == nil:
-	case hasCode(err, codeAlreadyOwnedByYou):
+	case err == nil, hasCode(err, codeAlreadyOwnedByYou):
+		// Creating an own bucket again succeeds whatever bucket type is requested.
 		isPFS, err := s.api.IsPFS(ctx, req.Name)
 		if err != nil {
 			return nil, fmt.Errorf("get metadata of OBS bucket %s: %w", req.Name, err)
