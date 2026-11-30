@@ -211,7 +211,7 @@ func newService(cfg config.Config, api bucketAPI) *Service {
 func (s *Service) CreateVolume(ctx context.Context, req backend.CreateVolumeRequest) (*backend.Volume, error) {
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	pfs := req.VolumeType != backendobs.BucketTypeObject
+	pfs := req.VolumeType == backendobs.BucketTypePFS
 	logger := s.logger.With("bucket", req.Name, "bucket_type", req.VolumeType)
 
 	logger.Info("creating OBS bucket")

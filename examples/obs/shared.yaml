@@ -1,4 +1,5 @@
-# An OBS parallel file system bucket shared by two pods (ReadWriteMany). The
+# An OBS parallel file system bucket shared by two pods (ReadWriteMany). Empty
+# directories are not kept after the volume is mounted again. The
 # requested size is the bucket quota. Files are owned by uid/gid 1000 through
 # the mount options. With deleteData: "true", the objects in the bucket are
 # deleted together with the volume.

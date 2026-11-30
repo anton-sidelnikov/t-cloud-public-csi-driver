@@ -19,6 +19,8 @@ const (
 	deleteTimeout = 15 * time.Minute
 	// GeeseFS caches file attributes, so writes on another node may become visible late.
 	visibilityTimeout = 3 * time.Minute
+	// statCacheExpiry is longer than the default attribute cache time of GeeseFS (1 minute).
+	statCacheExpiry = 75 * time.Second
 
 	initialSize  = "1Gi"
 	expandedSize = "2Gi"
@@ -26,10 +28,20 @@ const (
 	mounterSelector = "app.kubernetes.io/name=tcloud-public-csi-mounter,csi.tcloudpublic.com/driver=" + driverName
 )
 
-// TestOBSSharedVolumeLifecycle provisions one ReadWriteMany bucket, shares it between two pods,
-// expands it and mounts a prefix of it through a static PV. Deleting the PVC is refused while
-// the bucket has data; the delete-data annotation lets the retried deletion delete the bucket.
+// TestOBSSharedVolumeLifecycle provisions one ReadWriteMany bucket of each type, shares it
+// between two pods, expands it and mounts a prefix of it through a static PV. Deleting the PVC
+// is refused while the bucket has data; the delete-data annotation lets the retried deletion
+// delete the bucket. The object bucket uses the default StorageClass.
 func TestOBSSharedVolumeLifecycle(t *testing.T) {
+	t.Run(backendobs.BucketTypeObject, func(t *testing.T) {
+		testSharedVolumeLifecycle(t, backendobs.BucketTypeObject, storageClassName)
+	})
+	t.Run(backendobs.BucketTypePFS, func(t *testing.T) {
+		testSharedVolumeLifecycle(t, backendobs.BucketTypePFS, pfsStorageClassName)
+	})
+}
+
+func testSharedVolumeLifecycle(t *testing.T, bucketType, storageClass string) {
 	cfg := framework.LoadConfig(t)
 	k := framework.NewKubectl(cfg)
 	driver := obsDriver(t)
@@ -70,15 +82,22 @@ func TestOBSSharedVolumeLifecycle(t *testing.T) {
 			}
 		}
 		k.DeleteNamespace(t, namespace)
+		if storageClass != storageClassName {
+			k.Run(t, "delete", "storageclass", storageClass, "--ignore-not-found=true")
+		}
 	})
 
 	ensureDriverInstalled(t, cfg, k)
+	if storageClass != storageClassName {
+		t.Logf("step: create StorageClass %s with bucketType %s", storageClass, bucketType)
+		k.ApplyManifest(t, storageClassManifest(storageClass, bucketType))
+	}
 
 	t.Logf("step: create namespace %s", namespace)
 	k.CreateNamespace(t, namespace)
 
 	t.Logf("step: create RWX PVC %s/%s (%s) and pods %s, %s", namespace, pvcName, initialSize, writerPod, readerPod)
-	k.ApplyManifest(t, pvcManifest(namespace, pvcName, "ReadWriteMany", storageClassName, "")+podManifest(namespace, writerPod, pvcName, false)+podManifest(namespace, readerPod, pvcName, false))
+	k.ApplyManifest(t, pvcManifest(namespace, pvcName, "ReadWriteMany", storageClass, "")+podManifest(namespace, writerPod, pvcName, false)+podManifest(namespace, readerPod, pvcName, false))
 	k.WaitForPVCBound(t, namespace, pvcName, 5*time.Minute)
 	pvName = k.GetNamespacedJSONPath(t, namespace, "pvc/"+pvcName, "{.spec.volumeName}")
 	if pvName == "" {
@@ -88,13 +107,13 @@ func TestOBSSharedVolumeLifecycle(t *testing.T) {
 
 	t.Logf("step: verify PV %s volume attributes and bucket %s", pvName, bucket)
 	attrs := k.Run(t, "get", "pv", pvName, "-o", "jsonpath={.spec.csi.volumeAttributes}")
-	framework.MustContain(t, "PV volume attributes", attrs, `"bucketType":"pfs"`)
+	framework.MustContain(t, "PV volume attributes", attrs, `"bucketType":"`+bucketType+`"`)
 	vol, err := service.GetVolume(testContext(t), bucket)
 	if err != nil {
 		t.Fatalf("get bucket %s: %v", bucket, err)
 	}
-	if vol.VolumeType != backendobs.BucketTypePFS || vol.SizeBytes != gib {
-		t.Fatalf("bucket %s has type %q and quota %d, want %q and %d", bucket, vol.VolumeType, vol.SizeBytes, backendobs.BucketTypePFS, gib)
+	if vol.VolumeType != bucketType || vol.SizeBytes != gib {
+		t.Fatalf("bucket %s has type %q and quota %d, want %q and %d", bucket, vol.VolumeType, vol.SizeBytes, bucketType, gib)
 	}
 
 	k.WaitForPodReady(t, namespace, writerPod)
@@ -110,6 +129,15 @@ func TestOBSSharedVolumeLifecycle(t *testing.T) {
 	readerValue := "written-by-" + readerPod
 	k.ExecInPod(t, namespace, readerPod, "sh", "-c", "echo "+readerValue+" > /data/from-reader.txt")
 	waitForFileContent(t, k, namespace, writerPod, "/data/from-reader.txt", readerValue)
+
+	t.Logf("step: wait %s for the attribute cache to expire and verify nested files stay files", statCacheExpiry)
+	time.Sleep(statCacheExpiry)
+	for _, pod := range []string{writerPod, readerPod} {
+		out, err := k.RunCommand("-n", namespace, "exec", pod, "--", "sh", "-c", "test -f /data/dir/sub/static.txt && cat /data/dir/sub/static.txt")
+		if err != nil || strings.TrimSpace(out) != writerValue {
+			t.Fatalf("pod %s/%s reads %q from /data/dir/sub/static.txt after the cache expired, want %q: %v", namespace, pod, strings.TrimSpace(out), writerValue, err)
+		}
+	}
 
 	t.Logf("step: verify no VolumeAttachment exists for PV %s", pvName)
 	attachments := strings.TrimSpace(k.Run(t, "get", "volumeattachment", "-o", `jsonpath={range .items[?(@.spec.source.persistentVolumeName=="`+pvName+`")]}{.metadata.name}{"\n"}{end}`))
@@ -250,6 +278,21 @@ spec:
         claimName: %s
         readOnly: %t
 `, name, namespace, pvcName, readOnly)
+}
+
+func storageClassManifest(name, bucketType string) string {
+	return fmt.Sprintf(`---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: %s
+provisioner: %s
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  bucketType: %s
+`, name, driverName, bucketType)
 }
 
 func staticPVManifest(name, volumeHandle, claimNamespace, claimName string) string {

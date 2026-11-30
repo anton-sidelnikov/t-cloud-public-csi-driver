@@ -22,6 +22,8 @@ const (
 	driverName       = "csi.obs.tcloudpublic.com"
 	driverNamespace  = "tcloud-public-csi-obs"
 	storageClassName = "tcloud-public-obs"
+	// pfsStorageClassName is created by the lifecycle test for parallel file systems.
+	pfsStorageClassName = "tcloud-public-obs-func-pfs"
 
 	// temporaryKeyDuration covers a full functional run; the driver does not renew the keys.
 	temporaryKeyDuration = 3 * 60 * 60

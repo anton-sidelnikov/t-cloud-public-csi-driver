@@ -1,12 +1,14 @@
 package obs
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 
+	"t-cloud-public-csi-driver/internal/backend"
 	"t-cloud-public-csi-driver/internal/config"
 )
 
@@ -53,17 +55,17 @@ func TestBuildCreateVolumeRequest(t *testing.T) {
 	req, err := d.BuildCreateVolumeRequest(config.Config{}, &csi.CreateVolumeRequest{
 		Name:          "pvc-1",
 		CapacityRange: &csi.CapacityRange{RequiredBytes: 1 << 30},
-		Parameters:    map[string]string{"bucketType": "object", "deleteData": "true", paramFSType: ""},
+		Parameters:    map[string]string{"bucketType": "pfs", "deleteData": "true", paramFSType: ""},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Name != "pvc-1" || req.SizeBytes != 1<<30 || req.VolumeType != BucketTypeObject || !req.DeleteData {
+	if req.Name != "pvc-1" || req.SizeBytes != 1<<30 || req.VolumeType != BucketTypePFS || !req.DeleteData {
 		t.Fatalf("unexpected request %+v", req)
 	}
 
 	req, err = d.BuildCreateVolumeRequest(config.Config{}, &csi.CreateVolumeRequest{Name: "pvc-1"})
-	if err != nil || req.VolumeType != BucketTypePFS || req.DeleteData {
+	if err != nil || req.VolumeType != BucketTypeObject || req.DeleteData {
 		t.Fatalf("defaults = %+v, %v", req, err)
 	}
 
@@ -81,7 +83,8 @@ func TestBuildCreateVolumeRequest(t *testing.T) {
 
 func TestFUSEMount(t *testing.T) {
 	d := New("eu-de", "")
-	mount, err := d.FUSEMount("my-bucket:data", nil, []string{"uid=1000", " file-mode=0666 ", "", "enable-perms"}, true)
+	object := map[string]string{"bucketType": BucketTypeObject}
+	mount, err := d.FUSEMount("my-bucket:data", object, []string{"uid=1000", " file-mode=0666 ", "", "enable-perms"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,17 +99,28 @@ func TestFUSEMount(t *testing.T) {
 		t.Fatalf("unexpected mount %+v", mount)
 	}
 
-	custom, err := New("eu-de", "https://obs.vpcep.example").FUSEMount("my-bucket", nil, nil, false)
+	custom, err := New("eu-de", "https://obs.vpcep.example").FUSEMount("my-bucket", object, nil, false)
 	if err != nil || custom.Command[3] != "https://obs.vpcep.example" || slices.Contains(custom.Command, "ro") {
 		t.Fatalf("custom endpoint command = %q, %v", custom.Command, err)
 	}
 
-	for _, flag := range []string{"--uid=1000", "endpoint=http://evil", "region=x", "f", "log-file=/tmp/x", "uid=1 --debug"} {
-		if _, err := d.FUSEMount("my-bucket", nil, []string{flag}, false); err == nil {
+	pfs, err := d.FUSEMount("my-bucket", map[string]string{"bucketType": BucketTypePFS}, nil, false)
+	if err != nil || !slices.Contains(pfs.Command, "--no-dir-object") || slices.Contains(mount.Command, "--no-dir-object") {
+		t.Fatalf("PFS command = %q, %v", pfs.Command, err)
+	}
+	if _, err := d.FUSEMount("my-bucket", nil, nil, false); !errors.Is(err, backend.ErrVolumeTypeUnknown) {
+		t.Fatalf("missing bucket type: %v, want ErrVolumeTypeUnknown", err)
+	}
+	if _, err := d.FUSEMount("my-bucket", map[string]string{"bucketType": "nas"}, nil, false); err == nil || errors.Is(err, backend.ErrVolumeTypeUnknown) {
+		t.Fatalf("invalid bucket type: %v", err)
+	}
+
+	for _, flag := range []string{"--uid=1000", "endpoint=http://evil", "region=x", "f", "log-file=/tmp/x", "uid=1 --debug", "no-dir-object"} {
+		if _, err := d.FUSEMount("my-bucket", object, []string{flag}, false); err == nil {
 			t.Fatalf("mount option %q accepted", flag)
 		}
 	}
-	if _, err := d.FUSEMount("Bad_Bucket", nil, nil, false); err == nil {
+	if _, err := d.FUSEMount("Bad_Bucket", object, nil, false); err == nil {
 		t.Fatal("invalid volume ID accepted")
 	}
 }

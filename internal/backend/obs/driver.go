@@ -51,7 +51,7 @@ var bucketNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 // through mount options.
 var reservedMountFlags = []string{
 	"f", "endpoint", "region", "profile", "shared-config", "iam", "iam-header", "iam-flavor", "iam-url",
-	"log-file", "pprof", "cluster", "cluster-me", "cluster-peer", "grpc-reflection", "help", "h", "version", "v",
+	"log-file", "no-dir-object", "pprof", "cluster", "cluster-me", "cluster-peer", "grpc-reflection", "help", "h", "version", "v",
 }
 
 // mountFlagPattern accepts geesefs options as mount options, without leading dashes, for
@@ -157,18 +157,18 @@ func (d *Driver) BuildCreateVolumeRequest(_ config.Config, req *csi.CreateVolume
 	createReq := backend.CreateVolumeRequest{
 		Name:       BucketName(req.GetName()),
 		SizeBytes:  sizeBytes,
-		VolumeType: BucketTypePFS,
+		VolumeType: BucketTypeObject,
 	}
 	for key, value := range req.GetParameters() {
 		value = strings.TrimSpace(value)
 		switch key {
 		case paramBucketType:
 			switch value {
-			case "", BucketTypePFS:
-			case BucketTypeObject:
-				createReq.VolumeType = BucketTypeObject
+			case "", BucketTypeObject:
+			case BucketTypePFS:
+				createReq.VolumeType = BucketTypePFS
 			default:
-				return backend.CreateVolumeRequest{}, fmt.Errorf("StorageClass parameter %s=%q must be %q or %q", key, value, BucketTypePFS, BucketTypeObject)
+				return backend.CreateVolumeRequest{}, fmt.Errorf("StorageClass parameter %s=%q must be %q or %q", key, value, BucketTypeObject, BucketTypePFS)
 			}
 		case backend.DeleteDataKey:
 			if value == "" {
@@ -203,12 +203,23 @@ func (d *Driver) VolumeContext(vol *backend.Volume) map[string]string {
 
 // FUSEMount runs geesefs in the foreground with the AK/SK of the cloud secret. Mount
 // options are geesefs options without leading dashes.
-func (d *Driver) FUSEMount(volumeID string, _ map[string]string, mountFlags []string, readOnly bool) (backend.FUSEMount, error) {
+func (d *Driver) FUSEMount(volumeID string, volumeContext map[string]string, mountFlags []string, readOnly bool) (backend.FUSEMount, error) {
 	bucket, prefix, err := ParseVolumeID(volumeID)
 	if err != nil {
 		return backend.FUSEMount{}, err
 	}
 	command := []string{"geesefs", "-f", "--endpoint", d.endpoint, "--region", d.region, "-o", "allow_other"}
+	switch bucketType := strings.TrimSpace(volumeContext[contextBucketType]); bucketType {
+	case BucketTypeObject:
+	case BucketTypePFS:
+		// A parallel file system answers a HEAD request of "<file>/" with the file, which
+		// geesefs would take for a directory object.
+		command = append(command, "--no-dir-object")
+	case "":
+		return backend.FUSEMount{}, fmt.Errorf("volume %s: %w", volumeID, backend.ErrVolumeTypeUnknown)
+	default:
+		return backend.FUSEMount{}, fmt.Errorf("volume attribute %s=%q must be %q or %q", contextBucketType, bucketType, BucketTypeObject, BucketTypePFS)
+	}
 	if readOnly {
 		command = append(command, "-o", "ro")
 	}

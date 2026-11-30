@@ -6,7 +6,7 @@ provisioner: csi.obs.tcloudpublic.com
 allowVolumeExpansion: true
 reclaimPolicy: Delete
 volumeBindingMode: Immediate
-# bucketType: pfs (parallel file system, default) or object.
+# bucketType: object (default) or pfs (parallel file system).
 # deleteData: "true" deletes the objects of the bucket with the volume.
 # parameters:
 #   bucketType: pfs

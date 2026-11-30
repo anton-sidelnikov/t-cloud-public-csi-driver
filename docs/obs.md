@@ -58,11 +58,11 @@ A bucket is not a POSIX file system: there are no hard links, and file permissio
 
 Unknown parameters are rejected.
 
-| Parameter                   | Description                                                                                           |
-|-----------------------------|-------------------------------------------------------------------------------------------------------|
-| `bucketType`                | `pfs` (default): parallel file system with real directories and fast renames. `object`: object bucket |
-| `deleteData`                | `"true"` deletes the objects in the bucket with the volume. Default: `"false"`.                       |
-| `csi.storage.k8s.io/fstype` | Must be empty.                                                                                        |
+| Parameter                   | Description                                                                                                                            |
+|-----------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| `bucketType`                | `object` (default): object bucket. `pfs`: parallel file system with fast directory renames, see [Limitations](#limitations).            |
+| `deleteData`                | `"true"` deletes the objects in the bucket with the volume. Default: `"false"`.                                                        |
+| `csi.storage.k8s.io/fstype` | Must be empty.                                                                                                                         |
 
 Example: [shared.yaml](../examples/obs/shared.yaml), [object.yaml](../examples/obs/object.yaml).
 
@@ -111,6 +111,7 @@ To use a bucket that was created outside Kubernetes, create a PersistentVolume w
 
 - Use `persistentVolumeReclaimPolicy: Retain`. With `Delete`, deleting the claim deletes the bucket if it is empty, or with its data if requested. For a prefix volume the driver refuses deletion and expansion; set the PV to `Retain` and delete it.
 - Metrics of a prefix volume show the usage of the whole bucket.
+- Both object buckets and parallel file systems can be used; the driver detects the bucket type when the volume is mounted.
 
 Example: [static.yaml](../examples/obs/static.yaml).
 
@@ -122,6 +123,8 @@ The optional [health monitor](https://kubernetes-csi.github.io/docs/volume-healt
 
 - Every mounted volume runs a client pod `tcloud-public-csi-mounter-*` on its node in the driver namespace. Deleting such a pod, or a crash of the client, breaks the mount; restart the pods that use the volume.
 - Metrics and quota usage are updated by OBS with a delay of up to a few minutes.
+- Object buckets have no real directories: renaming a directory copies every object in it.
+- Parallel file systems do not keep empty directories created through the mount after the volume is mounted again. Directories that contain files are kept.
 - The access keys are read when a volume is mounted. After replacing the keys in the secret, restart the pods that use OBS volumes.
 
 ## Troubleshooting

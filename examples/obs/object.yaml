@@ -1,4 +1,4 @@
-# An OBS object bucket (not a parallel file system). Object buckets have no real
+# An OBS object bucket, the default bucket type. Object buckets have no real
 # directories, so renaming a directory copies every object in it. The bucket is
 # deleted with the volume only when it is empty.
 apiVersion: storage.k8s.io/v1

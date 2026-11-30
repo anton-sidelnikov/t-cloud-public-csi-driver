@@ -340,7 +340,16 @@ func (s *nodeServer) stageFUSE(ctx context.Context, fuseDriver backend.FUSEDrive
 	case csi.VolumeCapability_AccessMode_SINGLE_NODE_READER_ONLY, csi.VolumeCapability_AccessMode_MULTI_NODE_READER_ONLY:
 		readOnly = true
 	}
-	mount, err := fuseDriver.FUSEMount(req.GetVolumeId(), req.GetVolumeContext(), req.GetVolumeCapability().GetMount().GetMountFlags(), readOnly)
+	mountFlags := req.GetVolumeCapability().GetMount().GetMountFlags()
+	mount, err := fuseDriver.FUSEMount(req.GetVolumeId(), req.GetVolumeContext(), mountFlags, readOnly)
+	if errors.Is(err, backend.ErrVolumeTypeUnknown) && s.volumeGetter != nil {
+		var volumeContext map[string]string
+		volumeContext, err = s.lookUpVolumeContext(ctx, fuseDriver, req)
+		if err != nil {
+			return nil, err
+		}
+		mount, err = fuseDriver.FUSEMount(req.GetVolumeId(), volumeContext, mountFlags, readOnly)
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "FUSE mount: %v", err)
 	}
@@ -355,27 +364,36 @@ func (s *nodeServer) stageFUSE(ctx context.Context, fuseDriver backend.FUSEDrive
 	return &csi.NodeStageVolumeResponse{}, nil
 }
 
-// lookUpShareMount completes the volume context of a statically provisioned volume with
-// the context of the volume as reported by the cloud.
+// lookUpShareMount completes the volume context of a statically provisioned file share.
 func (s *nodeServer) lookUpShareMount(ctx context.Context, shareDriver backend.FileShareDriver, req *csi.NodeStageVolumeRequest) (backend.ShareMount, error) {
+	volumeContext, err := s.lookUpVolumeContext(ctx, shareDriver, req)
+	if err != nil {
+		return backend.ShareMount{}, err
+	}
+	return shareDriver.ShareMount(req.GetVolumeId(), volumeContext)
+}
+
+// lookUpVolumeContext completes the volume context of a statically provisioned volume with
+// the context of the volume as reported by the cloud.
+func (s *nodeServer) lookUpVolumeContext(ctx context.Context, driver backend.Driver, req *csi.NodeStageVolumeRequest) (map[string]string, error) {
 	vol, err := s.volumeGetter.GetVolume(ctx, req.GetVolumeId())
 	if errors.Is(err, backend.ErrVolumeNotFound) {
-		return backend.ShareMount{}, status.Errorf(codes.NotFound, "look up volume: %v", err)
+		return nil, status.Errorf(codes.NotFound, "look up volume: %v", err)
 	}
 	if err != nil {
-		return backend.ShareMount{}, status.Errorf(codes.Internal, "look up volume: %v", err)
+		return nil, status.Errorf(codes.Internal, "look up volume: %v", err)
 	}
 	volumeContext := maps.Clone(req.GetVolumeContext())
 	if volumeContext == nil {
 		volumeContext = map[string]string{}
 	}
-	for key, value := range shareDriver.VolumeContext(vol) {
+	for key, value := range driver.VolumeContext(vol) {
 		if strings.TrimSpace(volumeContext[key]) == "" {
 			volumeContext[key] = value
 		}
 	}
-	s.loggerOrDefault().Info("looked up file share volume context", "volume_id", req.GetVolumeId())
-	return shareDriver.ShareMount(req.GetVolumeId(), volumeContext)
+	s.loggerOrDefault().Info("looked up volume context", "volume_id", req.GetVolumeId())
+	return volumeContext, nil
 }
 
 func (s *nodeServer) blockDriver() (backend.BlockDriver, error) {

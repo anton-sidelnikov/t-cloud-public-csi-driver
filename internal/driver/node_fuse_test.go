@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"t-cloud-public-csi-driver/internal/backend"
+	backendobs "t-cloud-public-csi-driver/internal/backend/obs"
 )
 
 const testStagingPath = "/var/lib/kubelet/plugins/kubernetes.io/csi/csi.obs.tcloudpublic.com/abc/globalmount"
@@ -191,4 +192,43 @@ func TestNodeGetVolumeStatsUsesCloudUsage(t *testing.T) {
 
 	_, err = server.NodeGetVolumeStats(context.Background(), &csi.NodeGetVolumeStatsRequest{VolumeId: "bucket", VolumePath: dir + "/missing"})
 	assertCode(t, err, codes.NotFound)
+}
+
+type recordingFUSEMounter struct {
+	mounts []backend.FUSEMount
+}
+
+func (r *recordingFUSEMounter) Mount(_ context.Context, _, _ string, mount backend.FUSEMount) error {
+	r.mounts = append(r.mounts, mount)
+	return nil
+}
+
+func (r *recordingFUSEMounter) Unmount(context.Context, string) error { return nil }
+
+func TestNodeStageVolumeLooksUpBucketType(t *testing.T) {
+	fuse := &recordingFUSEMounter{}
+	server := newShareNodeServer(&fakeMounter{}, &fakeDeviceManager{})
+	server.driver = backendobs.New("eu-de", "")
+	server.fuse = fuse
+	server.volumeGetter = &listingShareService{volumes: []*backend.Volume{{ID: "static-bucket:app", Name: "static-bucket", VolumeType: backendobs.BucketTypePFS}}}
+	capability := &csi.VolumeCapability{
+		AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}},
+		AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
+	}
+
+	for _, volumeID := range []string{"static-bucket:app", "missing-bucket"} {
+		_, err := server.NodeStageVolume(context.Background(), &csi.NodeStageVolumeRequest{
+			VolumeId: volumeID, StagingTargetPath: testStagingPath, VolumeCapability: capability,
+		})
+		if volumeID == "missing-bucket" {
+			assertCode(t, err, codes.NotFound)
+			continue
+		}
+		if err != nil {
+			t.Fatalf("NodeStageVolume: %v", err)
+		}
+	}
+	if len(fuse.mounts) != 1 || !slices.Contains(fuse.mounts[0].Command, "--no-dir-object") {
+		t.Fatalf("mounts = %+v, want one PFS mount", fuse.mounts)
+	}
 }

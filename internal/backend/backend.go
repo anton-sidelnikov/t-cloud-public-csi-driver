@@ -203,9 +203,15 @@ type ShareMount struct {
 type FUSEDriver interface {
 	Driver
 	// FUSEMount returns the client command for a volume; the node appends the mount point.
-	// mountFlags are the mount options of the volume.
+	// mountFlags are the mount options of the volume. It wraps ErrVolumeTypeUnknown when
+	// the command depends on a volume type that is not in the volume context (statically
+	// provisioned volumes); the node then looks the volume up with VolumeGetter and
+	// retries with the volume context of the found volume.
 	FUSEMount(volumeID string, volumeContext map[string]string, mountFlags []string, readOnly bool) (FUSEMount, error)
 }
+
+// ErrVolumeTypeUnknown is wrapped by FUSEDriver.FUSEMount, see there.
+var ErrVolumeTypeUnknown = errors.New("volume type is not in the volume context")
 
 // FUSEMount describes the FUSE client process of a volume.
 type FUSEMount struct {
