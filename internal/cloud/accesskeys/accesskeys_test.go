@@ -1,4 +1,4 @@
-package gpsfs
+package accesskeys
 
 import (
 	"errors"
@@ -16,9 +16,9 @@ func TestTemporaryKeysAreRenewedBeforeExpiry(t *testing.T) {
 	issued := 0
 	keys := &temporaryKeys{
 		now: func() time.Time { return now },
-		issue: func() (accessKeys, error) {
+		issue: func() (Keys, error) {
 			issued++
-			return accessKeys{AccessKey: "ak", SecretKey: "sk", SecurityToken: "token", ExpiresAt: now.Add(time.Hour)}, nil
+			return Keys{AccessKey: "ak", SecretKey: "sk", SecurityToken: "token", ExpiresAt: now.Add(time.Hour)}, nil
 		},
 	}
 
@@ -44,11 +44,11 @@ func TestTemporaryKeysErrorIsNotCached(t *testing.T) {
 	fail := true
 	keys := &temporaryKeys{
 		now: time.Now,
-		issue: func() (accessKeys, error) {
+		issue: func() (Keys, error) {
 			if fail {
-				return accessKeys{}, errors.New("forbidden")
+				return Keys{}, errors.New("forbidden")
 			}
-			return accessKeys{AccessKey: "ak", SecretKey: "sk", SecurityToken: "token", ExpiresAt: time.Now().Add(time.Hour)}, nil
+			return Keys{AccessKey: "ak", SecretKey: "sk", SecurityToken: "token", ExpiresAt: time.Now().Add(time.Hour)}, nil
 		},
 	}
 	if _, err := keys.Keys(); err == nil {
@@ -79,20 +79,20 @@ func TestTemporaryCredential(t *testing.T) {
 }
 
 func TestNewKeySourceUsesConfiguredAccessKeys(t *testing.T) {
-	source, err := newKeySource(config.Config{Backend: config.BackendGPSFS, AccessKey: "ak", SecretKey: "sk", SecurityToken: "token"}, golangsdk.AuthOptions{})
+	source, err := NewSource(config.Config{Backend: config.BackendGPSFS, AccessKey: "ak", SecretKey: "sk", SecurityToken: "token"}, golangsdk.AuthOptions{})
 	if err != nil {
-		t.Fatalf("newKeySource: %v", err)
+		t.Fatalf("NewSource: %v", err)
 	}
 	keys, err := source.Keys()
-	if err != nil || keys != (accessKeys{AccessKey: "ak", SecretKey: "sk", SecurityToken: "token"}) {
+	if err != nil || keys != (Keys{AccessKey: "ak", SecretKey: "sk", SecurityToken: "token"}) {
 		t.Fatalf("Keys = %+v, %v", keys, err)
 	}
 }
 
 func TestNewKeySourceInNodeModeDoesNotAuthenticate(t *testing.T) {
-	source, err := newKeySource(config.Config{Backend: config.BackendGPSFS, Mode: config.ModeNode}, golangsdk.AuthOptions{})
+	source, err := NewSource(config.Config{Backend: config.BackendGPSFS, Mode: config.ModeNode}, golangsdk.AuthOptions{})
 	if err != nil {
-		t.Fatalf("newKeySource: %v", err)
+		t.Fatalf("NewSource: %v", err)
 	}
 	if _, err := source.Keys(); err == nil {
 		t.Fatal("expected an error for keys in node mode")

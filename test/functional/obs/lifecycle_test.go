@@ -179,12 +179,24 @@ func testSharedVolumeLifecycle(t *testing.T, bucketType, storageClass string) {
 		t.Fatalf("bucket %s after deleting the static PV: %v", bucket, err)
 	}
 
+	t.Log("step: delete the mounter pod and verify a new pod of the still staged volume gets a FUSE client")
+	pods := mounterPods(t, k)
+	if len(pods) != 1 {
+		t.Fatalf("mounter pods = %v, want one for PV %s", pods, pvName)
+	}
+	k.DeletePod(t, driverNamespace, pods[0])
+	k.WaitForPodDeleted(t, driverNamespace, pods[0])
+	k.DeletePod(t, namespace, readerPod)
+	k.WaitForPodDeleted(t, namespace, readerPod)
+	k.ApplyManifest(t, podManifest(namespace, readerPod, pvcName, false))
+	k.WaitForPodReady(t, namespace, readerPod)
+	waitForFileContent(t, k, namespace, readerPod, "/data/from-writer.txt", writerValue)
+
 	t.Log("step: delete pods and verify the mounter pods are deleted")
 	k.DeletePod(t, namespace, writerPod)
 	k.DeletePod(t, namespace, readerPod)
 	k.WaitForPodDeleted(t, namespace, writerPod)
 	k.WaitForPodDeleted(t, namespace, readerPod)
-	var pods []string
 	framework.Eventually(t, 3*time.Minute, 5*time.Second, func() bool {
 		pods = mounterPods(t, k)
 		return len(pods) == 0

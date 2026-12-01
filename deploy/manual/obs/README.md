@@ -12,9 +12,9 @@ Validates the `csi.obs.tcloudpublic.com` driver with one shared
   `tcloud-public-csi-obs`; the test workloads use
   `tcloud-public-csi-manual-obs`.
 - The cloud secret `tcloud-public-csi-cloud-config` exists in
-  `tcloud-public-csi-obs` and contains `OS_ACCESS_KEY` and `OS_SECRET_KEY`
-  (and `OS_SECURITY_TOKEN` for temporary keys), see
-  [docs/configuration.md](../../../docs/configuration.md#obs-authentication).
+  `tcloud-public-csi-obs` and contains the password credentials or
+  `OS_ACCESS_KEY` and `OS_SECRET_KEY`, see
+  [docs/configuration.md](../../../docs/configuration.md#sfs-general-purpose-and-obs-authentication).
 
 ## Run
 

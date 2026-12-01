@@ -78,7 +78,7 @@ func TestDeleteVolumeUsesDeleteDataLookup(t *testing.T) {
 		{lookup: fakeDeleteDataLookup{err: errors.New("forbidden")}, wantCode: codes.Internal},
 	} {
 		service := &fakeDataDeleter{}
-		server := newControllerServer(config.Config{}, backendobs.New("eu-de", ""), service)
+		server := newControllerServer(config.Config{}, backendobs.New("eu-de", "", false), service)
 		server.deleteData = tt.lookup
 		_, err := server.DeleteVolume(context.Background(), &csi.DeleteVolumeRequest{VolumeId: "bucket-1"})
 		if tt.wantCode != codes.OK {

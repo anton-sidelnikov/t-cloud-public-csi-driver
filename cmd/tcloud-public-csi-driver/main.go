@@ -2,17 +2,28 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
+	backendobs "t-cloud-public-csi-driver/internal/backend/obs"
+	"t-cloud-public-csi-driver/internal/cloud/obs"
 	"t-cloud-public-csi-driver/internal/config"
 	"t-cloud-public-csi-driver/internal/driver"
 	"t-cloud-public-csi-driver/internal/version"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == backendobs.CredentialsCommand {
+		if err := obs.WriteCredentials(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{}))
 	slog.SetDefault(logger)
 	build := version.Get()

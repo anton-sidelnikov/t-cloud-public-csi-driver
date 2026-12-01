@@ -22,29 +22,37 @@ spec:
           env:
             - name: CSI_BACKEND
               value: obs
-            # OBS uses OS_ACCESS_KEY and OS_SECRET_KEY only.
+            # With OS_ACCESS_KEY and OS_SECRET_KEY the password credentials are not needed.
             - name: OS_AUTH_URL
-              $patch: delete
-            - name: OS_DOMAIN_NAME
-              $patch: delete
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_AUTH_URL
+                  optional: true
             - name: OS_USERNAME
-              $patch: delete
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_USERNAME
+                  optional: true
             - name: OS_PASSWORD
-              $patch: delete
-            - name: OS_PROJECT_ID
-              $patch: delete
-            - name: OS_PROJECT_NAME
-              $patch: delete
+              valueFrom:
+                secretKeyRef:
+                  name: tcloud-public-csi-cloud-config
+                  key: OS_PASSWORD
+                  optional: true
             - name: OS_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: tcloud-public-csi-cloud-config
                   key: OS_ACCESS_KEY
+                  optional: true
             - name: OS_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: tcloud-public-csi-cloud-config
                   key: OS_SECRET_KEY
+                  optional: true
             - name: OS_SECURITY_TOKEN
               valueFrom:
                 secretKeyRef:

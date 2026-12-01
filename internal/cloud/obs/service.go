@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 
+	golangsdk "github.com/opentelekomcloud/gophertelekomcloud"
 	"github.com/opentelekomcloud/gophertelekomcloud/openstack/obs"
 
 	"t-cloud-public-csi-driver/internal/backend"
@@ -190,8 +191,8 @@ type Service struct {
 	logger *slog.Logger
 }
 
-func NewService(cfg config.Config) (*Service, error) {
-	clients, err := NewClients(cfg)
+func NewService(cfg config.Config, authOpts golangsdk.AuthOptions) (*Service, error) {
+	clients, err := NewClients(cfg, authOpts)
 	if err != nil {
 		return nil, err
 	}

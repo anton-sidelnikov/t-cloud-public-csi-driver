@@ -32,7 +32,7 @@ make test-functional
 make functional-infra-down
 ```
 
-`FUNCTIONAL_PACKAGES` selects the test packages (default `./test/functional/evs ./test/functional/sfsturbo ./test/functional/gpsfs`). The SFS Turbo tests are billed and add about 20–30 minutes. Set `CSI_TEST_INSECURE_SKIP_TLS_VERIFY=true` if the cluster certificate is not trusted. Set `OS_ACCESS_KEY` and `OS_SECRET_KEY` to test permanent access keys; otherwise temporary keys are used.
+`FUNCTIONAL_PACKAGES` selects the test packages (default `./test/functional/evs ./test/functional/sfsturbo ./test/functional/gpsfs`). The SFS Turbo tests are billed and add about 20–30 minutes. Set `CSI_TEST_INSECURE_SKIP_TLS_VERIFY=true` if the cluster certificate is not trusted. Set `OS_ACCESS_KEY` and `OS_SECRET_KEY` to test permanent access keys; otherwise the drivers use the password.
 
 The SFS General Purpose authentication and file system API tests do not need a cluster, only the `OS_*` variables and `CSI_TEST_VPC_ID`:
 

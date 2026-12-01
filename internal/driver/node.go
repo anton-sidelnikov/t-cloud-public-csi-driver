@@ -188,6 +188,18 @@ func (s *nodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePublish
 	if req.GetStagingTargetPath() == "" {
 		return nil, status.Error(codes.InvalidArgument, "staging_target_path is required for filesystem volumes")
 	}
+	if fuseDriver, ok := s.driver.(backend.FUSEDriver); ok {
+		// Kubelet does not stage a volume again when its FUSE client is gone, for example
+		// after the mounter pod was deleted, so the client is started here if needed.
+		if _, err := s.stageFUSE(ctx, fuseDriver, &csi.NodeStageVolumeRequest{
+			VolumeId:          req.GetVolumeId(),
+			StagingTargetPath: req.GetStagingTargetPath(),
+			VolumeCapability:  req.GetVolumeCapability(),
+			VolumeContext:     req.GetVolumeContext(),
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.mounter.EnsureDir(targetPath); err != nil {
 		return nil, status.Errorf(codes.Internal, "ensure target path: %v", err)
 	}

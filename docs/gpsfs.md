@@ -10,7 +10,7 @@ The driver runs in its own namespace `tcloud-public-csi-gpsfs` and can be instal
 
 1. Create a [VPC endpoint](#vpc-endpoint) in the VPC of the nodes.
 
-2. Create the cloud secret in the driver namespace, see [configuration.md](configuration.md). Set `OS_VPC_ID` to the VPC of the nodes, or set `vpcId` in every StorageClass. Access keys can replace the password, see [authentication](configuration.md#sfs-general-purpose-authentication).
+2. Create the cloud secret in the driver namespace, see [configuration.md](configuration.md). Set `OS_VPC_ID` to the VPC of the nodes, or set `vpcId` in every StorageClass. Access keys can replace the password, see [authentication](configuration.md#sfs-general-purpose-and-obs-authentication).
 
    ```bash
    kubectl create namespace tcloud-public-csi-gpsfs

@@ -103,7 +103,7 @@ func TestFromEnvDerivesDriverNameAndEndpointFromBackend(t *testing.T) {
 
 func TestFromEnvRejectsUnknownBackend(t *testing.T) {
 	setRequiredEnv(t)
-	t.Setenv("CSI_BACKEND", "obs")
+	t.Setenv("CSI_BACKEND", "nas")
 
 	if _, err := FromEnv(); err == nil {
 		t.Fatal("expected error for unknown backend")
@@ -225,7 +225,8 @@ func TestFromEnvOBSRequirements(t *testing.T) {
 		wantErr bool
 	}{
 		"controller with keys":    {env: []map[string]string{keys}},
-		"password only":           {env: []map[string]string{{"OS_AUTH_URL": "https://iam.example.com/v3", "OS_USERNAME": "u", "OS_PASSWORD": "p", "OS_PROJECT_NAME": "demo"}}, wantErr: true},
+		"password only":           {env: []map[string]string{{"OS_AUTH_URL": "https://iam.example.com/v3", "OS_USERNAME": "u", "OS_PASSWORD": "p", "OS_PROJECT_NAME": "demo"}}},
+		"no credentials":          {env: []map[string]string{{"OS_AUTH_URL": "", "OS_USERNAME": "", "OS_PASSWORD": ""}}, wantErr: true},
 		"node with mounter":       {env: []map[string]string{keys, mounter}},
 		"node with own pod image": {env: []map[string]string{keys, mounter, noImage, {"CSI_POD_NAME": "node-x"}}},
 		"node without image":      {env: []map[string]string{keys, mounter, noImage}, wantErr: true},

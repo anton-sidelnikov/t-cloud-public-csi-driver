@@ -17,6 +17,7 @@ import (
 	backendgpsfs "t-cloud-public-csi-driver/internal/backend/gpsfs"
 	backendobs "t-cloud-public-csi-driver/internal/backend/obs"
 	backendsfsturbo "t-cloud-public-csi-driver/internal/backend/sfsturbo"
+	"t-cloud-public-csi-driver/internal/cloud/accesskeys"
 	"t-cloud-public-csi-driver/internal/cloud/evs"
 	"t-cloud-public-csi-driver/internal/cloud/gpsfs"
 	"t-cloud-public-csi-driver/internal/cloud/obs"
@@ -33,17 +34,7 @@ type Driver struct {
 }
 
 func New(cfg config.Config) (*Driver, error) {
-	authOpts := golangsdk.AuthOptions{
-		IdentityEndpoint: cfg.AuthURL,
-		Username:         cfg.UserName,
-		Password:         cfg.Password,
-		DomainName:       cfg.DomainName,
-		AllowReauth:      true,
-		TenantID:         cfg.ProjectID,
-		TenantName:       cfg.ProjectName,
-	}
-
-	driver, service, err := loadBackend(cfg, authOpts)
+	driver, service, err := loadBackend(cfg, accesskeys.AuthOptions(cfg))
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +69,11 @@ func (d *Driver) Run(ctx context.Context) error {
 
 	csi.RegisterIdentityServer(server, newIdentityServer(d.cfg, d.driver))
 	csi.RegisterControllerServer(server, newControllerServer(d.cfg, d.driver, d.service))
-	csi.RegisterNodeServer(server, newNodeServer(d.cfg, d.driver, d.service))
+	node := newNodeServer(d.cfg, d.driver, d.service)
+	csi.RegisterNodeServer(server, node)
+	if fuse, ok := node.fuse.(*podFUSEMounter); ok {
+		go fuse.runGC(ctx, mounterGCInterval)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -118,11 +113,11 @@ func loadBackend(cfg config.Config, authOpts golangsdk.AuthOptions) (backendapi.
 		}
 		return backendgpsfs.New(cfg.Region), service, nil
 	case config.BackendOBS:
-		service, err := obs.NewService(cfg)
+		service, err := obs.NewService(cfg, authOpts)
 		if err != nil {
 			return nil, nil, err
 		}
-		return backendobs.New(cfg.Region, cfg.OBSEndpoint), service, nil
+		return backendobs.New(cfg.Region, cfg.OBSEndpoint, cfg.AccessKey == ""), service, nil
 	default:
 		return nil, nil, fmt.Errorf("unsupported CSI_BACKEND %q", cfg.Backend)
 	}

@@ -8,6 +8,7 @@ import (
 	golangsdk "github.com/opentelekomcloud/gophertelekomcloud"
 	"github.com/opentelekomcloud/gophertelekomcloud/openstack/gpfs"
 
+	"t-cloud-public-csi-driver/internal/cloud/accesskeys"
 	"t-cloud-public-csi-driver/internal/config"
 )
 
@@ -19,7 +20,7 @@ func Endpoint(region string) string {
 // Clients creates General Purpose SFS API clients. The SDK binds the request context to
 // the client, so every request gets its own client; they share one HTTP transport.
 type Clients struct {
-	keys      keySource
+	keys      accesskeys.Source
 	endpoint  string
 	transport *http.Transport
 }
@@ -27,7 +28,7 @@ type Clients struct {
 // NewClients authenticates with OS_ACCESS_KEY and OS_SECRET_KEY when they are set, and
 // with temporary access keys issued for the OS_* password credentials otherwise.
 func NewClients(cfg config.Config, authOpts golangsdk.AuthOptions) (*Clients, error) {
-	keys, err := newKeySource(cfg, authOpts)
+	keys, err := accesskeys.NewSource(cfg, authOpts)
 	if err != nil {
 		return nil, err
 	}
