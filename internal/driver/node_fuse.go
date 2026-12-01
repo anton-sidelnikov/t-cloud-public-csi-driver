@@ -61,6 +61,7 @@ type podFUSEMounter struct {
 	timeout    time.Duration
 	poll       time.Duration
 	logger     *slog.Logger
+	mountTable func() ([]mountEntry, error)
 }
 
 func newPodFUSEMounter(cfg config.Config, mounter nodeMounter) (*podFUSEMounter, error) {
@@ -80,6 +81,7 @@ func newPodFUSEMounter(cfg config.Config, mounter nodeMounter) (*podFUSEMounter,
 		timeout:    defaultMounterTimeout,
 		poll:       defaultMounterPoll,
 		logger:     slog.Default().With("component", "fuse-mounter", "node", cfg.NodeID),
+		mountTable: readMountTable,
 	}, nil
 }
 

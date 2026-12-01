@@ -208,7 +208,7 @@ func (r *recordingFUSEMounter) Unmount(context.Context, string) error { return n
 func TestNodeStageVolumeLooksUpBucketType(t *testing.T) {
 	fuse := &recordingFUSEMounter{}
 	server := newShareNodeServer(&fakeMounter{}, &fakeDeviceManager{})
-	server.driver = backendobs.New("eu-de", "")
+	server.driver = backendobs.New("eu-de", "", false)
 	server.fuse = fuse
 	server.volumeGetter = &listingShareService{volumes: []*backend.Volume{{ID: "static-bucket:app", Name: "static-bucket", VolumeType: backendobs.BucketTypePFS}}}
 	capability := &csi.VolumeCapability{
@@ -230,5 +230,32 @@ func TestNodeStageVolumeLooksUpBucketType(t *testing.T) {
 	}
 	if len(fuse.mounts) != 1 || !slices.Contains(fuse.mounts[0].Command, "--no-dir-object") {
 		t.Fatalf("mounts = %+v, want one PFS mount", fuse.mounts)
+	}
+}
+
+func TestNodePublishVolumeStartsFUSEClient(t *testing.T) {
+	fuse := &recordingFUSEMounter{}
+	mounter := &fakeMounter{}
+	server := newShareNodeServer(mounter, &fakeDeviceManager{})
+	server.driver = backendobs.New("eu-de", "", false)
+	server.fuse = fuse
+	target := "/var/lib/kubelet/pods/uid/volumes/kubernetes.io~csi/pv/mount"
+
+	_, err := server.NodePublishVolume(context.Background(), &csi.NodePublishVolumeRequest{
+		VolumeId: "my-bucket", StagingTargetPath: testStagingPath, TargetPath: target,
+		VolumeContext: map[string]string{"bucketType": backendobs.BucketTypeObject},
+		VolumeCapability: &csi.VolumeCapability{
+			AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}},
+			AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NodePublishVolume: %v", err)
+	}
+	if len(fuse.mounts) != 1 {
+		t.Fatalf("mounts = %+v, want the FUSE client started", fuse.mounts)
+	}
+	if len(mounter.mountCalls) != 1 || mounter.mountCalls[0].source != testStagingPath || mounter.mountCalls[0].target != target {
+		t.Fatalf("mount calls = %+v, want a bind mount of the staging path", mounter.mountCalls)
 	}
 }

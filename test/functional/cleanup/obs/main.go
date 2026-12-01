@@ -14,11 +14,9 @@ import (
 	"strings"
 	"time"
 
-	golangsdk "github.com/opentelekomcloud/gophertelekomcloud"
-	"github.com/opentelekomcloud/gophertelekomcloud/openstack"
-	"github.com/opentelekomcloud/gophertelekomcloud/openstack/identity/v3/credentials"
 	sdkobs "github.com/opentelekomcloud/gophertelekomcloud/openstack/obs"
 
+	"t-cloud-public-csi-driver/internal/cloud/accesskeys"
 	"t-cloud-public-csi-driver/internal/cloud/obs"
 	"t-cloud-public-csi-driver/internal/config"
 )
@@ -36,9 +34,6 @@ func main() {
 }
 
 func run(minAge, timeout time.Duration) error {
-	if err := setAccessKeys(); err != nil {
-		return err
-	}
 	if err := os.Setenv("CSI_BACKEND", config.BackendOBS); err != nil {
 		return err
 	}
@@ -46,11 +41,12 @@ func run(minAge, timeout time.Duration) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	clients, err := obs.NewClients(cfg)
+	authOpts := accesskeys.AuthOptions(cfg)
+	clients, err := obs.NewClients(cfg, authOpts)
 	if err != nil {
 		return err
 	}
-	service, err := obs.NewService(cfg)
+	service, err := obs.NewService(cfg, authOpts)
 	if err != nil {
 		return err
 	}
@@ -80,42 +76,5 @@ func run(minAge, timeout time.Duration) error {
 		return fmt.Errorf("OBS test buckets left: %s", strings.Join(left, ", "))
 	}
 	log.Print("no OBS test buckets left")
-	return nil
-}
-
-// setAccessKeys issues temporary access keys for the password credentials unless
-// OS_ACCESS_KEY and OS_SECRET_KEY are set.
-func setAccessKeys() error {
-	if os.Getenv("OS_ACCESS_KEY") != "" && os.Getenv("OS_SECRET_KEY") != "" {
-		return nil
-	}
-	provider, err := openstack.AuthenticatedClient(golangsdk.AuthOptions{
-		IdentityEndpoint: os.Getenv("OS_AUTH_URL"),
-		Username:         os.Getenv("OS_USERNAME"),
-		Password:         os.Getenv("OS_PASSWORD"),
-		DomainName:       os.Getenv("OS_DOMAIN_NAME"),
-		TenantID:         os.Getenv("OS_PROJECT_ID"),
-		TenantName:       os.Getenv("OS_PROJECT_NAME"),
-	})
-	if err != nil {
-		return fmt.Errorf("authenticate: %w", err)
-	}
-	identity, err := openstack.NewIdentityV3(provider, golangsdk.EndpointOpts{})
-	if err != nil {
-		return fmt.Errorf("init IAM client: %w", err)
-	}
-	credential, err := credentials.CreateTemporary(identity, credentials.CreateTemporaryOpts{
-		Methods: []string{"token"}, Token: provider.Token(), Duration: 900,
-	}).Extract()
-	if err != nil {
-		return fmt.Errorf("issue temporary access keys: %w", err)
-	}
-	for key, value := range map[string]string{
-		"OS_ACCESS_KEY": credential.AccessKey, "OS_SECRET_KEY": credential.SecretKey, "OS_SECURITY_TOKEN": credential.SecurityToken,
-	} {
-		if err := os.Setenv(key, value); err != nil {
-			return err
-		}
-	}
 	return nil
 }

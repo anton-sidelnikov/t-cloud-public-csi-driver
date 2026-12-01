@@ -3,7 +3,9 @@
 package obsfunctional
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,7 +16,9 @@ import (
 
 	"t-cloud-public-csi-driver/internal/backend"
 	backendobs "t-cloud-public-csi-driver/internal/backend/obs"
+	"t-cloud-public-csi-driver/internal/cloud/accesskeys"
 	"t-cloud-public-csi-driver/internal/cloud/obs"
+	"t-cloud-public-csi-driver/internal/config"
 )
 
 const (
@@ -37,7 +41,13 @@ func testContext(t *testing.T) context.Context {
 func newClient(t *testing.T) *sdkobs.ObsClient {
 	t.Helper()
 
-	clients, err := obs.NewClients(loadConfig(t))
+	return newClientFor(t, loadConfig(t))
+}
+
+func newClientFor(t *testing.T, cfg config.Config) *sdkobs.ObsClient {
+	t.Helper()
+
+	clients, err := obs.NewClients(cfg, accesskeys.AuthOptions(cfg))
 	if err != nil {
 		t.Fatalf("NewClients: %v", err)
 	}
@@ -176,5 +186,65 @@ func TestPrefixVolumeIsNotDeleted(t *testing.T) {
 	}
 	if _, err := service.GetVolume(testContext(t), name); err != nil {
 		t.Fatalf("bucket after refusing to delete its prefix: %v", err)
+	}
+}
+
+// TestPasswordAuthenticationUsesTemporaryKeys lists buckets with temporary keys issued for
+// the password credentials.
+func TestPasswordAuthenticationUsesTemporaryKeys(t *testing.T) {
+	t.Setenv("OS_ACCESS_KEY", "")
+	t.Setenv("OS_SECRET_KEY", "")
+	t.Setenv("OS_SECURITY_TOKEN", "")
+	cfg := loadConfig(t)
+
+	t.Log("step: list buckets with temporary keys issued for the password credentials")
+	listBuckets(t, newClientFor(t, cfg))
+
+	t.Log("step: print the keys for the FUSE client")
+	var out bytes.Buffer
+	if err := obs.WriteCredentials(&out); err != nil {
+		t.Fatalf("WriteCredentials: %v", err)
+	}
+	var creds struct{ AccessKeyId, SecretAccessKey, SessionToken, Expiration string }
+	if err := json.Unmarshal(out.Bytes(), &creds); err != nil {
+		t.Fatalf("decode credentials: %v", err)
+	}
+	if creds.AccessKeyId == "" || creds.SecretAccessKey == "" || creds.SessionToken == "" || creds.Expiration == "" {
+		t.Fatal("credentials miss temporary keys or their expiration")
+	}
+}
+
+// TestAccessKeyAuthenticationWithoutPassword lists buckets with OS_ACCESS_KEY and
+// OS_SECRET_KEY, or with keys issued here when they are unset. The service gets no password.
+func TestAccessKeyAuthenticationWithoutPassword(t *testing.T) {
+	cfg := loadConfig(t)
+	if cfg.AccessKey == "" {
+		t.Log("step: issue temporary access keys")
+		source, err := accesskeys.NewSource(cfg, accesskeys.AuthOptions(cfg))
+		if err != nil {
+			t.Fatalf("NewSource: %v", err)
+		}
+		keys, err := source.Keys()
+		if err != nil {
+			t.Fatalf("issue temporary access keys: %v", err)
+		}
+		cfg.AccessKey, cfg.SecretKey, cfg.SecurityToken = keys.AccessKey, keys.SecretKey, keys.SecurityToken
+	}
+	for key, value := range map[string]string{
+		"OS_ACCESS_KEY": cfg.AccessKey, "OS_SECRET_KEY": cfg.SecretKey, "OS_SECURITY_TOKEN": cfg.SecurityToken,
+		"OS_AUTH_URL": "", "OS_USERNAME": "", "OS_PASSWORD": "", "OS_PROJECT_ID": "", "OS_PROJECT_NAME": "",
+	} {
+		t.Setenv(key, value)
+	}
+
+	t.Log("step: list buckets with access keys only")
+	listBuckets(t, newClient(t))
+}
+
+func listBuckets(t *testing.T, client *sdkobs.ObsClient) {
+	t.Helper()
+
+	if _, err := client.ListBuckets(&sdkobs.ListBucketsInput{}); err != nil {
+		t.Fatalf("list buckets: %v", err)
 	}
 }

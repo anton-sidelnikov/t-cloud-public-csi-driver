@@ -179,6 +179,20 @@ func testSharedVolumeLifecycle(t *testing.T, bucketType, storageClass string) {
 		t.Fatalf("bucket %s after deleting the static PV: %v", bucket, err)
 	}
 
+	t.Log("step: delete the mounter pod and verify a new pod of the still staged volume gets a FUSE client")
+	mounter := strings.TrimSpace(k.Run(t, "-n", driverNamespace, "get", "pods", "-l", mounterSelector,
+		"-o", `jsonpath={.items[?(@.metadata.annotations.csi\.tcloudpublic\.com/volume-id=="`+bucket+`")].metadata.name}`))
+	if mounter == "" || strings.Contains(mounter, " ") {
+		t.Fatalf("mounter pods of PV %s = %q, want one", pvName, mounter)
+	}
+	k.DeletePod(t, driverNamespace, mounter)
+	k.WaitForPodDeleted(t, driverNamespace, mounter)
+	k.DeletePod(t, namespace, readerPod)
+	k.WaitForPodDeleted(t, namespace, readerPod)
+	k.ApplyManifest(t, podManifest(namespace, readerPod, pvcName, false))
+	k.WaitForPodReady(t, namespace, readerPod)
+	waitForFileContent(t, k, namespace, readerPod, "/data/from-writer.txt", writerValue)
+
 	t.Log("step: delete pods and verify the mounter pods are deleted")
 	k.DeletePod(t, namespace, writerPod)
 	k.DeletePod(t, namespace, readerPod)

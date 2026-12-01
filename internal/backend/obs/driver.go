@@ -37,6 +37,14 @@ const (
 	// bucket names.
 	hashedNamePrefix = "csi-"
 
+	// CredentialsCommand is the subcommand of the driver binary that prints the access keys
+	// for geesefs as an AWS credential_process.
+	CredentialsCommand = "obs-credentials"
+	driverBinary       = "/usr/local/bin/tcloud-public-csi-driver"
+	// credentialsProfile is the AWS profile with the credential_process.
+	credentialsProfile     = "tcloud"
+	credentialsProfilePath = "/tmp/tcloud-obs-profile"
+
 	// prefixSeparator separates the bucket name from the prefix in the volume ID of a
 	// static volume, for example "<bucket>:data/app".
 	prefixSeparator = ":"
@@ -93,16 +101,19 @@ func Endpoint(region string) string {
 }
 
 type Driver struct {
-	region   string
-	endpoint string
+	region       string
+	endpoint     string
+	passwordAuth bool
 }
 
 // New returns the driver; an empty endpoint selects the public endpoint of the region.
-func New(region, endpoint string) *Driver {
+// With passwordAuth, geesefs gets temporary access keys issued for the password credentials
+// of the cloud secret instead of its OS_ACCESS_KEY and OS_SECRET_KEY.
+func New(region, endpoint string, passwordAuth bool) *Driver {
 	if endpoint == "" {
 		endpoint = Endpoint(region)
 	}
-	return &Driver{region: region, endpoint: endpoint}
+	return &Driver{region: region, endpoint: endpoint, passwordAuth: passwordAuth}
 }
 
 func (d *Driver) Name() string {
@@ -201,8 +212,9 @@ func (d *Driver) VolumeContext(vol *backend.Volume) map[string]string {
 	return volumeContext
 }
 
-// FUSEMount runs geesefs in the foreground with the AK/SK of the cloud secret. Mount
-// options are geesefs options without leading dashes.
+// FUSEMount runs geesefs in the foreground with the AK/SK of the cloud secret, or with
+// temporary keys that geesefs renews through a credential_process. Mount options are
+// geesefs options without leading dashes.
 func (d *Driver) FUSEMount(volumeID string, volumeContext map[string]string, mountFlags []string, readOnly bool) (backend.FUSEMount, error) {
 	bucket, prefix, err := ParseVolumeID(volumeID)
 	if err != nil {
@@ -242,14 +254,31 @@ func (d *Driver) FUSEMount(volumeID string, volumeContext map[string]string, mou
 		source += ":" + prefix
 	}
 	command = append(command, source)
+	if !d.passwordAuth {
+		return backend.FUSEMount{
+			Command: command,
+			FSType:  FSType,
+			SecretEnv: []backend.SecretEnv{
+				{Name: "AWS_ACCESS_KEY_ID", Key: "OS_ACCESS_KEY"},
+				{Name: "AWS_SECRET_ACCESS_KEY", Key: "OS_SECRET_KEY"},
+				{Name: "AWS_SESSION_TOKEN", Key: "OS_SECURITY_TOKEN", Optional: true},
+			},
+		}, nil
+	}
+	// The shell writes the profile and runs geesefs with the remaining arguments.
+	script := fmt.Sprintf(`printf '[%s]\ncredential_process = %s %s\n' > %s && exec geesefs --shared-config %[4]s --profile %[1]s "$@"`,
+		credentialsProfile, driverBinary, CredentialsCommand, credentialsProfilePath)
+	secretEnv := make([]backend.SecretEnv, 0, 7)
+	for _, key := range []string{"OS_REGION", "OS_AUTH_URL", "OS_USERNAME", "OS_PASSWORD"} {
+		secretEnv = append(secretEnv, backend.SecretEnv{Name: key, Key: key})
+	}
+	for _, key := range []string{"OS_DOMAIN_NAME", "OS_PROJECT_ID", "OS_PROJECT_NAME"} {
+		secretEnv = append(secretEnv, backend.SecretEnv{Name: key, Key: key, Optional: true})
+	}
 	return backend.FUSEMount{
-		Command: command,
-		FSType:  FSType,
-		SecretEnv: []backend.SecretEnv{
-			{Name: "AWS_ACCESS_KEY_ID", Key: "OS_ACCESS_KEY"},
-			{Name: "AWS_SECRET_ACCESS_KEY", Key: "OS_SECRET_KEY"},
-			{Name: "AWS_SESSION_TOKEN", Key: "OS_SECURITY_TOKEN", Optional: true},
-		},
+		Command:   append([]string{"sh", "-c", script}, command...),
+		FSType:    FSType,
+		SecretEnv: secretEnv,
 	}, nil
 }
 

@@ -48,8 +48,7 @@ type Config struct {
 	ProjectName string `env:"OS_PROJECT_NAME"`
 
 	// AK/SK for General Purpose SFS and OBS. When set, OS_AUTH_URL, OS_USERNAME, OS_PASSWORD
-	// and the project are not needed; when unset, General Purpose SFS issues temporary AK/SK
-	// with them. OBS requires them.
+	// and the project are not needed; when unset, temporary AK/SK are issued with them.
 	AccessKey     string `env:"OS_ACCESS_KEY"`
 	SecretKey     string `env:"OS_SECRET_KEY"`
 	SecurityToken string `env:"OS_SECURITY_TOKEN"`
@@ -60,7 +59,7 @@ type Config struct {
 	SecurityGroupID string `env:"OS_SECURITY_GROUP_ID"`
 
 	// OBS: API endpoint (default https://obs.<region>.otc.t-systems.com) and, in the node
-	// plugin, the mounter pods: image, namespace and the cloud secret they read AK/SK from.
+	// plugin, the mounter pods: image, namespace and the cloud secret they read credentials from.
 	OBSEndpoint   string `env:"OS_OBS_ENDPOINT"`
 	MounterImage  string `env:"CSI_MOUNTER_IMAGE"`
 	Namespace     string `env:"CSI_NAMESPACE"`
@@ -101,9 +100,6 @@ func FromEnv() (Config, error) {
 		return Config{}, fmt.Errorf("OS_SECURITY_TOKEN requires OS_ACCESS_KEY and OS_SECRET_KEY")
 	}
 	if cfg.Backend == BackendOBS {
-		if cfg.AccessKey == "" {
-			return Config{}, fmt.Errorf("OS_ACCESS_KEY and OS_SECRET_KEY are required for OBS")
-		}
 		if cfg.Mode == ModeNode && (cfg.Namespace == "" || cfg.MounterSecret == "" || cfg.MounterImage == "" && cfg.PodName == "") {
 			return Config{}, fmt.Errorf("CSI_NAMESPACE, CSI_MOUNTER_SECRET and CSI_MOUNTER_IMAGE or CSI_POD_NAME are required for the OBS node plugin")
 		}

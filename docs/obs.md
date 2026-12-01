@@ -10,7 +10,7 @@ The driver runs in its own namespace `tcloud-public-csi-obs` and can be installe
 
 1. Make sure the nodes can reach OBS, see [network](#network).
 
-2. Create the cloud secret in the driver namespace with `OS_REGION`, `OS_ACCESS_KEY` and `OS_SECRET_KEY`, see [authentication](configuration.md#obs-authentication).
+2. Create the cloud secret in the driver namespace with the password credentials, or with `OS_REGION`, `OS_ACCESS_KEY` and `OS_SECRET_KEY`, see [authentication](configuration.md#sfs-general-purpose-and-obs-authentication).
 
    ```bash
    kubectl create namespace tcloud-public-csi-obs
@@ -28,7 +28,7 @@ The bundle also adds the StorageClass `tcloud-public-obs`.
 
 ## Requirements
 
-- IAM access keys (AK/SK) of a user that may create and delete buckets, for example with the `OBS Administrator` role. Password credentials are not supported.
+- An IAM user that may create and delete buckets, for example with the `OBS Administrator` role, with its password or access keys (AK/SK).
 - The nodes reach the OBS endpoint of the region.
 
 ## Network
@@ -99,7 +99,7 @@ Other limits of the service:
 
 ## Existing Buckets
 
-To use a bucket that was created outside Kubernetes, create a PersistentVolume with the bucket name as `volumeHandle`. The access keys in the secret must have access to the bucket.
+To use a bucket that was created outside Kubernetes, create a PersistentVolume with the bucket name as `volumeHandle`. The IAM user of the secret must have access to the bucket.
 
 ```yaml
   persistentVolumeReclaimPolicy: Retain
@@ -121,11 +121,11 @@ The optional [health monitor](https://kubernetes-csi.github.io/docs/volume-healt
 
 ## Limitations
 
-- Every mounted volume runs a client pod `tcloud-public-csi-mounter-*` on its node in the driver namespace. Deleting such a pod, or a crash of the client, breaks the mount; restart the pods that use the volume.
+- Every mounted volume runs a client pod `tcloud-public-csi-mounter-*` on its node in the driver namespace. Deleting such a pod, or a crash of the client, breaks the mount in the running pods that use the volume; restart them. Pods started afterwards get a new client. Client pods of volumes that no pod uses any more are deleted after about ten minutes.
 - Metrics and quota usage are updated by OBS with a delay of up to a few minutes.
 - Object buckets have no real directories: renaming a directory copies every object in it.
 - Parallel file systems do not keep empty directories created through the mount after the volume is mounted again. Directories that contain files are kept.
-- The access keys are read when a volume is mounted. After replacing the keys in the secret, restart the pods that use OBS volumes.
+- Access keys set in the secret are read when a volume is mounted. After replacing them, restart the pods that use OBS volumes.
 
 ## Troubleshooting
 
@@ -137,4 +137,4 @@ kubectl -n tcloud-public-csi-obs get pods -l app.kubernetes.io/name=tcloud-publi
 kubectl -n tcloud-public-csi-obs logs <mounter pod>
 ```
 
-A mount that times out usually means that the nodes cannot reach the OBS endpoint, or that the access keys are missing in the secret.
+A mount that times out usually means that the nodes cannot reach the OBS endpoint, or that the credentials in the secret are missing or wrong.

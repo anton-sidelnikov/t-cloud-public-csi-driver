@@ -25,7 +25,7 @@ Kubernetes [CSI](https://kubernetes-csi.github.io/docs/) driver for T Cloud Publ
 ## Requirements
 
 - Kubernetes nodes are ECS instances in the T Cloud Public project used by the driver.
-- An IAM user with permissions for the storage service (EVS, SFS Turbo, SFS General Purpose, OBS) and, for encryption, KMS. OBS needs access keys of the user.
+- An IAM user with permissions for the storage service (EVS, SFS Turbo, SFS General Purpose, OBS) and, for encryption, KMS.
 - For EVS snapshots: the [snapshot CRDs](https://github.com/kubernetes-csi/external-snapshotter/tree/master/client/config/crd).
 
 ## Quick Start

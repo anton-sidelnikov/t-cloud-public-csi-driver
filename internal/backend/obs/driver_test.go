@@ -51,7 +51,7 @@ func TestParseVolumeID(t *testing.T) {
 }
 
 func TestBuildCreateVolumeRequest(t *testing.T) {
-	d := New("eu-de", "")
+	d := New("eu-de", "", false)
 	req, err := d.BuildCreateVolumeRequest(config.Config{}, &csi.CreateVolumeRequest{
 		Name:          "pvc-1",
 		CapacityRange: &csi.CapacityRange{RequiredBytes: 1 << 30},
@@ -82,7 +82,7 @@ func TestBuildCreateVolumeRequest(t *testing.T) {
 }
 
 func TestFUSEMount(t *testing.T) {
-	d := New("eu-de", "")
+	d := New("eu-de", "", false)
 	object := map[string]string{"bucketType": BucketTypeObject}
 	mount, err := d.FUSEMount("my-bucket:data", object, []string{"uid=1000", " file-mode=0666 ", "", "enable-perms"}, true)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestFUSEMount(t *testing.T) {
 		t.Fatalf("unexpected mount %+v", mount)
 	}
 
-	custom, err := New("eu-de", "https://obs.vpcep.example").FUSEMount("my-bucket", object, nil, false)
+	custom, err := New("eu-de", "https://obs.vpcep.example", false).FUSEMount("my-bucket", object, nil, false)
 	if err != nil || custom.Command[3] != "https://obs.vpcep.example" || slices.Contains(custom.Command, "ro") {
 		t.Fatalf("custom endpoint command = %q, %v", custom.Command, err)
 	}
@@ -125,8 +125,35 @@ func TestFUSEMount(t *testing.T) {
 	}
 }
 
+func TestFUSEMountPasswordAuth(t *testing.T) {
+	mount, err := New("eu-de", "", true).FUSEMount("my-bucket", map[string]string{"bucketType": BucketTypeObject}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mount.Command) < 4 || mount.Command[0] != "sh" || mount.Command[1] != "-c" || mount.Command[3] != "geesefs" ||
+		mount.Command[len(mount.Command)-1] != "my-bucket" {
+		t.Fatalf("command = %q", mount.Command)
+	}
+	script := mount.Command[2]
+	for _, part := range []string{"credential_process = /usr/local/bin/tcloud-public-csi-driver obs-credentials", "--profile tcloud", `"$@"`} {
+		if !strings.Contains(script, part) {
+			t.Fatalf("script %q does not contain %q", script, part)
+		}
+	}
+	keys := map[string]bool{}
+	for _, env := range mount.SecretEnv {
+		keys[env.Key] = env.Optional
+		if strings.HasPrefix(env.Name, "AWS_") {
+			t.Fatalf("password mount gets %s", env.Name)
+		}
+	}
+	if len(keys) != 7 || keys["OS_PASSWORD"] || !keys["OS_PROJECT_ID"] {
+		t.Fatalf("secret env = %+v", mount.SecretEnv)
+	}
+}
+
 func TestValidateVolumeCapability(t *testing.T) {
-	d := New("eu-de", "")
+	d := New("eu-de", "", false)
 	mode := &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER}
 	ok := &csi.VolumeCapability{AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}}, AccessMode: mode}
 	if err := d.ValidateVolumeCapability(ok); err != nil {
