@@ -22,6 +22,8 @@ The driver runs in its own namespace `tcloud-public-csi-sfsturbo` and can be ins
    kubectl apply -k deploy/kubernetes/cce/sfsturbo  # CCE clusters
    ```
 
+   Or with [Helm](helm.md): `--set backend=sfsturbo` in the namespace `tcloud-public-csi-sfsturbo`.
+
 The bundle also adds the StorageClass `tcloud-public-sfsturbo` (Standard).
 
 ## Requirements
@@ -122,6 +124,8 @@ components:
 EOF
 kubectl apply -k overlays/sfsturbo
 ```
+
+With [Helm](helm.md), set `healthMonitor.enabled=true`.
 
 Abnormal volumes:
 

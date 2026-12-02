@@ -1,0 +1,131 @@
+{{- $b := include "tcpcsi.backend" . -}}
+{{- $evs := include "tcpcsi.isEVS" . -}}
+{{- $name := include "tcpcsi.controllerName" . -}}
+{{- $timeouts := dict "sfsturbo" "10m" "gpsfs" "2m" "obs" "5m" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+        {{- include "tcpcsi.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "tcpcsi.controllerSA" . }}
+      {{- with .Values.controller.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: csi-provisioner
+          image: {{ .Values.sidecars.provisioner.image }}
+          args:
+            {{- include "tcpcsi.sidecarArgs" . | nindent 12 }}
+            {{- if $evs }}
+            - --feature-gates=Topology=true
+            {{- else }}
+            - --timeout={{ get $timeouts $b }}
+            {{- end }}
+            {{- with .Values.sidecars.provisioner.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "tcpcsi.sidecarEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        {{- if $evs }}
+        - name: csi-attacher
+          image: {{ .Values.sidecars.attacher.image }}
+          args:
+            {{- include "tcpcsi.sidecarArgs" . | nindent 12 }}
+            {{- with .Values.sidecars.attacher.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "tcpcsi.sidecarEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        {{- end }}
+        - name: csi-resizer
+          image: {{ .Values.sidecars.resizer.image }}
+          args:
+            {{- include "tcpcsi.sidecarArgs" . | nindent 12 }}
+            - --handle-volume-inuse-error=false
+            {{- if eq $b "sfsturbo" }}
+            - --timeout=5m
+            {{- end }}
+            {{- with .Values.sidecars.resizer.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "tcpcsi.sidecarEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        {{- if $evs }}
+        - name: csi-snapshotter
+          image: {{ .Values.sidecars.snapshotter.image }}
+          args:
+            {{- include "tcpcsi.sidecarArgs" . | nindent 12 }}
+            {{- with .Values.sidecars.snapshotter.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "tcpcsi.sidecarEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        {{- end }}
+        {{- if .Values.healthMonitor.enabled }}
+        - name: csi-external-health-monitor-controller
+          image: {{ .Values.sidecars.healthMonitor.image }}
+          args:
+            {{- include "tcpcsi.sidecarArgs" . | nindent 12 }}
+            {{- with .Values.sidecars.healthMonitor.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "tcpcsi.sidecarEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        {{- end }}
+        - name: tcloud-public-csi-driver
+          image: {{ include "tcpcsi.image" . }}
+          {{- with .Values.image.pullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          env:
+            {{- include "tcpcsi.controllerEnv" . | nindent 12 }}
+          {{- with .Values.controller.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+      volumes:
+        - name: socket-dir
+          emptyDir: {}

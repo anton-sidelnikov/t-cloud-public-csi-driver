@@ -11,6 +11,7 @@ GOLANGCI_LINT_CACHE_DIR := $(CURDIR)/.cache/golangci-lint
 FUNCTIONAL_IMAGE ?= ghcr.io/$(PROJECT_OWNER)/$(PROJECT_NAME):e2e-$(COMMIT)
 #FUNCTIONAL_IMAGE ?= ghcr.io/anton-sidelnikov/t-cloud-public-csi-driver:latest
 KUSTOMIZE_DIR := ./deploy/kubernetes
+CHART_DIR := ./charts/tcloud-public-csi
 FUNCTIONAL_TF_DIR := ./test/functional/terraform
 FUNCTIONAL_CACHE_DIR := $(CURDIR)/.cache/functional
 FUNCTIONAL_KUBECONFIG := $(FUNCTIONAL_CACHE_DIR)/kubeconfig
@@ -58,6 +59,7 @@ help:
 	@echo "  make functional-cleanup-shares  Delete SFS shares and file systems leaked by functional tests"
 	@echo "  make functional-infra-down  Destroy functional-test infrastructure"
 	@echo "  make manifests        Print rendered Kubernetes manifests"
+	@echo "  make chart-lint       Lint the Helm chart for every backend"
 	@echo "  make install          Apply Kubernetes manifests"
 	@echo "  make uninstall        Delete Kubernetes manifests"
 	@echo "  make clean            Remove build artifacts and local caches"
@@ -174,6 +176,10 @@ functional-infra-down:
 .PHONY: manifests
 manifests:
 	@kubectl kustomize $(KUSTOMIZE_DIR)
+
+.PHONY: chart-lint
+chart-lint:
+	@for backend in evs sfsturbo gpsfs obs; do helm lint $(CHART_DIR) --strict --set backend=$$backend || exit 1; done
 
 .PHONY: install
 install:

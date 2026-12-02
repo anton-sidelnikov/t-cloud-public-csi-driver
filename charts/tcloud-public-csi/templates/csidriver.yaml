@@ -1,0 +1,13 @@
+{{- $b := include "tcpcsi.backend" . -}}
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  name: {{ include "tcpcsi.driverName" . }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+spec:
+  attachRequired: {{ eq $b "evs" }}
+  podInfoOnMount: false
+  fsGroupPolicy: {{ ternary "None" "File" (eq $b "obs") }}
+  volumeLifecycleModes:
+    - Persistent

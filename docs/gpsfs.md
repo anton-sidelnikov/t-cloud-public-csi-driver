@@ -24,6 +24,8 @@ The driver runs in its own namespace `tcloud-public-csi-gpsfs` and can be instal
    kubectl apply -k deploy/kubernetes/cce/gpsfs  # CCE clusters
    ```
 
+   Or with [Helm](helm.md): `--set backend=gpsfs` in the namespace `tcloud-public-csi-gpsfs`.
+
 The bundle also adds the StorageClass `tcloud-public-gpsfs`.
 
 ## Requirements
@@ -106,6 +108,8 @@ components:
 EOF
 kubectl apply -k overlays/gpsfs
 ```
+
+With [Helm](helm.md), set `healthMonitor.enabled=true`.
 
 Abnormal volumes:
 

@@ -1,0 +1,257 @@
+{{- $suffix := include "tcpcsi.suffix" . -}}
+{{- $controllerSA := include "tcpcsi.controllerSA" . -}}
+{{- $evs := include "tcpcsi.isEVS" . -}}
+{{- $leases := dict "apiGroups" (list "coordination.k8s.io") "resources" (list "leases") "verbs" (list "get" "list" "watch" "create" "update" "patch") -}}
+{{- $events := dict "apiGroups" (list "") "resources" (list "events") "verbs" (list "list" "watch" "create" "update" "patch") -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tcloud-public-csi-external-provisioner-role{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - {{- toYaml $events | nindent 4 }}
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["csinodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["volumeattachments"]
+    verbs: ["get", "list", "watch"]
+  - {{- toYaml $leases | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tcloud-public-csi-external-resizer-role{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims/status"]
+    verbs: ["patch", "update"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - {{- toYaml $events | nindent 4 }}
+  - {{- toYaml $leases | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tcloud-public-csi-node-role{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["csinodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tcloud-public-csi-provisioner-binding{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controllerSA }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tcloud-public-csi-external-provisioner-role{{ $suffix }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tcloud-public-csi-resizer-binding{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controllerSA }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tcloud-public-csi-external-resizer-role{{ $suffix }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tcloud-public-csi-node-binding{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "tcpcsi.nodeSA" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tcloud-public-csi-node-role{{ $suffix }}
+{{- if $evs }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tcloud-public-csi-external-attacher-role
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["volumeattachments"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["volumeattachments/status"]
+    verbs: ["patch", "update"]
+  - {{- toYaml $events | nindent 4 }}
+  - {{- toYaml $leases | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tcloud-public-csi-external-snapshotter-role
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  - {{- toYaml $events | nindent 4 }}
+  - {{- toYaml $leases | nindent 4 }}
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshotclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshotcontents"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshotcontents/status"]
+    verbs: ["update", "patch"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshots"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshots/status"]
+    verbs: ["update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tcloud-public-csi-attacher-binding
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controllerSA }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tcloud-public-csi-external-attacher-role
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tcloud-public-csi-snapshotter-binding
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controllerSA }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tcloud-public-csi-external-snapshotter-role
+{{- end }}
+{{- if eq (include "tcpcsi.backend" .) "obs" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tcloud-public-csi-mounter-role{{ $suffix }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  # The node plugin runs a mounter pod per staged volume and reads its own pod for the image.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tcloud-public-csi-mounter-binding{{ $suffix }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "tcpcsi.nodeSA" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tcloud-public-csi-mounter-role{{ $suffix }}
+{{- end }}
+{{- if .Values.healthMonitor.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tcloud-public-csi-external-health-monitor-role{{ $suffix }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes", "persistentvolumeclaims", "nodes", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch", "create", "patch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "watch", "list", "delete", "update", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tcloud-public-csi-external-health-monitor.{{ $controllerSA }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controllerSA }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tcloud-public-csi-external-health-monitor-role{{ $suffix }}
+{{- end }}
