@@ -8,13 +8,16 @@ make test     # unit tests
 make lint     # golangci-lint
 make check    # fmt, vet, test
 make image IMAGE=ghcr.io/example/tcloud-public-csi-driver:dev
+make chart-lint
 ```
+
+The Helm chart [charts/tcloud-public-csi](../charts/tcloud-public-csi) must render the same objects as [deploy/kubernetes](../deploy/kubernetes). `go test ./test/chart` compares them for every backend; it needs `helm` and `kubectl` and is skipped without them outside CI. Change both when changing the manifests.
 
 ## CI
 
 [.github/workflows](../.github/workflows):
 
-- `ci.yaml`: vet, unit tests, lint and image build; on `main` and `v*` tags the image is pushed to GHCR.
+- `ci.yaml`: vet, unit tests, lint, Helm chart lint and image build; on `main` and `v*` tags the image is pushed to GHCR. On `v*` tags the Helm chart is pushed to `oci://ghcr.io/anton-sidelnikov/charts` after the image, with the tag as chart version (without `v`) and image tag.
 - `functional-pr-dispatch.yaml`: functional tests on a temporary CCE cluster for every pull request from this repository, or started manually. Pull requests from forks do not get functional runs.
 
 ## Functional Tests

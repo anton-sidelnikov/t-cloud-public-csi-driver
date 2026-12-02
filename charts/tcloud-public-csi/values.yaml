@@ -1,0 +1,96 @@
+# Storage backend of the release: evs, sfsturbo, gpsfs or obs. Install the chart once per
+# backend, each release in its own namespace.
+backend: ""
+
+# CCE clusters: also mount the CCE kubelet directory /mnt/paas/kubernetes/kubelet.
+cce: false
+
+image:
+  repository: ghcr.io/anton-sidelnikov/t-cloud-public-csi-driver
+  # Default: the chart appVersion.
+  tag: ""
+  pullPolicy: ""
+
+imagePullSecrets: []
+
+sidecars:
+  provisioner:
+    image: registry.k8s.io/sig-storage/csi-provisioner:v5.2.0
+    extraArgs: []
+  attacher:
+    image: registry.k8s.io/sig-storage/csi-attacher:v4.8.0
+    extraArgs: []
+  resizer:
+    image: registry.k8s.io/sig-storage/csi-resizer:v1.13.2
+    extraArgs: []
+  snapshotter:
+    image: registry.k8s.io/sig-storage/csi-snapshotter:v8.2.0
+    extraArgs: []
+  healthMonitor:
+    image: registry.k8s.io/sig-storage/csi-external-health-monitor-controller:v0.18.0
+    extraArgs: []
+  nodeDriverRegistrar:
+    image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.13.0
+  livenessProbe:
+    image: registry.k8s.io/sig-storage/livenessprobe:v2.15.0
+
+# Cloud credentials, see docs/configuration.md.
+secret:
+  # Secret in the release namespace. The driver reads it; by default it must already exist.
+  name: tcloud-public-csi-cloud-config
+  # Create the secret from `data`, for example `--set-string secret.data.OS_REGION=eu-de`.
+  create: false
+  data: {}
+
+controller:
+  replicas: 1
+  # Extra environment of the driver container, see docs/configuration.md.
+  env: []
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+node:
+  # Extra environment of the driver container, see docs/configuration.md.
+  env: []
+  resources: {}
+  nodeSelector: {}
+  # The node plugin must run on every node that mounts volumes.
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# Volume health monitor: abnormal volumes are reported as events on their claims.
+# SFS Turbo, SFS General Purpose and OBS report volume health.
+healthMonitor:
+  enabled: false
+
+storageClass:
+  create: true
+  # Default: tcloud-public-<backend>.
+  name: ""
+  isDefault: false
+  reclaimPolicy: Delete
+  allowVolumeExpansion: true
+  # Default: WaitForFirstConsumer for EVS, Immediate for the others.
+  volumeBindingMode: ""
+  # Merged over the defaults: volumeType SSD for EVS, shareType STANDARD for SFS Turbo.
+  parameters: {}
+  mountOptions: []
+
+# EVS only. Needs the snapshot CRDs.
+snapshotController:
+  # Disable when the cluster already runs a snapshot controller.
+  enabled: true
+  image: registry.k8s.io/sig-storage/snapshot-controller:v8.2.0
+  resources: {}
+
+# EVS only. Needs the snapshot CRDs.
+volumeSnapshotClass:
+  create: true
+  # Default: tcloud-public-evs.
+  name: ""
+  isDefault: false
+  deletionPolicy: Delete

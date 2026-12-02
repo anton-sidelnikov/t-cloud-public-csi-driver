@@ -1,0 +1,15 @@
+apiVersion: v2
+name: tcloud-public-csi
+description: CSI driver for T Cloud Public EVS, SFS Turbo, SFS General Purpose and OBS
+type: application
+# Released charts get the version and appVersion from the git tag.
+version: 0.0.0-dev
+appVersion: latest
+home: https://github.com/anton-sidelnikov/t-cloud-public-csi-driver
+sources:
+  - https://github.com/anton-sidelnikov/t-cloud-public-csi-driver
+keywords:
+  - csi
+  - storage
+  - t-cloud-public
+  - open-telekom-cloud

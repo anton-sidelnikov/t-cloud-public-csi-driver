@@ -1,0 +1,30 @@
+{{- if .Values.storageClass.create }}
+{{- $b := include "tcpcsi.backend" . -}}
+{{- $sc := .Values.storageClass -}}
+{{- $defaults := dict "evs" (dict "volumeType" "SSD") "sfsturbo" (dict "shareType" "STANDARD") -}}
+{{- $parameters := merge (deepCopy ($sc.parameters | default dict)) (get $defaults $b | default dict) -}}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ $sc.name | default (printf "tcloud-public-%s" $b) }}
+  labels:
+    {{- include "tcpcsi.labels" . | nindent 4 }}
+  {{- if $sc.isDefault }}
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+  {{- end }}
+provisioner: {{ include "tcpcsi.driverName" . }}
+reclaimPolicy: {{ $sc.reclaimPolicy }}
+allowVolumeExpansion: {{ $sc.allowVolumeExpansion }}
+volumeBindingMode: {{ $sc.volumeBindingMode | default (ternary "WaitForFirstConsumer" "Immediate" (eq $b "evs")) }}
+{{- with $parameters }}
+parameters:
+  {{- range $k, $v := . }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- end }}
+{{- with $sc.mountOptions }}
+mountOptions:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

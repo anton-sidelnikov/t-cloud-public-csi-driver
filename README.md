@@ -50,6 +50,8 @@ Kubernetes [CSI](https://kubernetes-csi.github.io/docs/) driver for T Cloud Publ
    kubectl apply -k deploy/kubernetes/cce/evs  # CCE clusters
    ```
 
+   Or with [Helm](docs/helm.md): `helm install tcloud-public-csi-evs oci://ghcr.io/anton-sidelnikov/charts/tcloud-public-csi --version <version> -n tcloud-public-csi-system --set backend=evs`.
+
 4. Create a volume and a pod:
 
    ```bash
@@ -61,7 +63,7 @@ To install SFS Turbo, SFS General Purpose or OBS, see [docs/sfsturbo.md](docs/sf
 
 ## Images
 
-Images are published to `ghcr.io/anton-sidelnikov/t-cloud-public-csi-driver`: `latest` (main branch), `v*` (releases), `sha-<commit>`. The manifests use `latest`; pin a version with an `images` entry in your kustomize overlay.
+Images are published to `ghcr.io/anton-sidelnikov/t-cloud-public-csi-driver`: `latest` (main branch), `v*` (releases), `sha-<commit>`. The manifests use `latest`; pin a version with an `images` entry in your kustomize overlay. Releases also publish the Helm chart `oci://ghcr.io/anton-sidelnikov/charts/tcloud-public-csi` with the same version, see [docs/helm.md](docs/helm.md).
 
 ## Documentation
 
@@ -70,4 +72,5 @@ Images are published to `ghcr.io/anton-sidelnikov/t-cloud-public-csi-driver`: `l
 - [SFS General Purpose](docs/gpsfs.md)
 - [OBS](docs/obs.md)
 - [Configuration](docs/configuration.md)
+- [Helm](docs/helm.md)
 - [Development and testing](docs/development.md)

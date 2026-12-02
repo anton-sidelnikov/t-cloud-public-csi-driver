@@ -24,6 +24,8 @@ The driver runs in its own namespace `tcloud-public-csi-obs` and can be installe
    kubectl apply -k deploy/kubernetes/cce/obs  # CCE clusters
    ```
 
+   Or with [Helm](helm.md): `--set backend=obs` in the namespace `tcloud-public-csi-obs`.
+
 The bundle also adds the StorageClass `tcloud-public-obs`.
 
 ## Requirements
@@ -117,7 +119,7 @@ Example: [static.yaml](../examples/obs/static.yaml).
 
 ## Volume Health
 
-The optional [health monitor](https://kubernetes-csi.github.io/docs/volume-health-monitor.html) reports buckets that were deleted outside Kubernetes with a `VolumeConditionAbnormal` warning event on the claim. Install it as described for [SFS General Purpose](gpsfs.md#volume-health), with `deploy/kubernetes/obs` (CCE: `deploy/kubernetes/cce/obs`).
+The optional [health monitor](https://kubernetes-csi.github.io/docs/volume-health-monitor.html) reports buckets that were deleted outside Kubernetes with a `VolumeConditionAbnormal` warning event on the claim. Install it as described for [SFS General Purpose](gpsfs.md#volume-health), with `deploy/kubernetes/obs` (CCE: `deploy/kubernetes/cce/obs`). With [Helm](helm.md), set `healthMonitor.enabled=true`.
 
 ## Limitations
 

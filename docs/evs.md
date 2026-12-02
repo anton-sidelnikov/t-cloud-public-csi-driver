@@ -14,6 +14,8 @@ See the [Quick Start](../README.md#quick-start). The bundle installs the driver 
 
 On CCE use `deploy/kubernetes/cce/evs`, because CCE runs kubelet with a different root directory. In your own overlay add the component `deploy/kubernetes/components/cce` instead.
 
+To install with Helm, see [helm.md](helm.md).
+
 ## Capabilities
 
 | Feature               | Support                                                                              |
