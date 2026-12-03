@@ -2,14 +2,14 @@
 
 Kubernetes [CSI](https://kubernetes-csi.github.io/docs/) driver for T Cloud Public (Open Telekom Cloud) storage.
 
+
 | Storage                      | Driver name                     | Access                                 | Docs                                 | Examples                               |
-|------------------------------|---------------------------------|----------------------------------------|--------------------------------------|----------------------------------------|
+| ---------------------------- | ------------------------------- | -------------------------------------- | ------------------------------------ | -------------------------------------- |
 | EVS (block disks)            | `csi.evs.tcloudpublic.com`      | ReadWriteOnce, filesystem or raw block | [docs/evs.md](docs/evs.md)           | [examples/evs](examples/evs)           |
 | SFS Turbo (NFS file systems) | `csi.sfsturbo.tcloudpublic.com` | ReadWriteMany                          | [docs/sfsturbo.md](docs/sfsturbo.md) | [examples/sfsturbo](examples/sfsturbo) |
 | SFS General Purpose          | `csi.gpsfs.tcloudpublic.com`    | ReadWriteMany                          | [docs/gpsfs.md](docs/gpsfs.md)       | [examples/gpsfs](examples/gpsfs)       |
 | OBS (buckets)                | `csi.obs.tcloudpublic.com`      | ReadWriteMany                          | [docs/obs.md](docs/obs.md)           | [examples/obs](examples/obs)           |
 
-> The driver is in early development. Parameters and manifests may change between versions.
 
 ## Features
 
@@ -31,32 +31,25 @@ Kubernetes [CSI](https://kubernetes-csi.github.io/docs/) driver for T Cloud Publ
 ## Quick Start
 
 1. Install the snapshot CRDs (skip if they already exist):
-
    ```bash
-   kubectl kustomize "https://github.com/kubernetes-csi/external-snapshotter/client/config/crd?ref=v8.2.0" | kubectl create -f -
+    kubectl kustomize "https://github.com/kubernetes-csi/external-snapshotter/client/config/crd?ref=v8.2.0" | kubectl create -f -
    ```
-
 2. Create the cloud credentials. Copy [deploy/kubernetes/secret.example.yaml](deploy/kubernetes/secret.example.yaml) to `secret.yaml`, fill in the values (see [docs/configuration.md](docs/configuration.md)) and apply it:
-
    ```bash
-   kubectl create namespace tcloud-public-csi-system
-   kubectl apply -f secret.yaml
+    kubectl create namespace tcloud-public-csi-system
+    kubectl apply -f secret.yaml
    ```
-
 3. Install the EVS driver:
-
    ```bash
-   kubectl apply -k deploy/kubernetes          # any cluster
-   kubectl apply -k deploy/kubernetes/cce/evs  # CCE clusters
+    kubectl apply -k deploy/kubernetes          # any cluster
+    kubectl apply -k deploy/kubernetes/cce/evs  # CCE clusters
    ```
 
-   Or with [Helm](docs/helm.md): `helm install tcloud-public-csi-evs oci://ghcr.io/anton-sidelnikov/charts/tcloud-public-csi --version <version> -n tcloud-public-csi-system --set backend=evs`.
-
+    Or with [Helm](docs/helm.md): `helm install tcloud-public-csi-evs oci://ghcr.io/anton-sidelnikov/charts/tcloud-public-csi --version <version> -n tcloud-public-csi-system --set backend=evs`.
 4. Create a volume and a pod:
-
    ```bash
-   kubectl apply -f examples/evs/filesystem.yaml
-   kubectl get pvc evs-data
+    kubectl apply -f examples/evs/filesystem.yaml
+    kubectl get pvc evs-data
    ```
 
 To install SFS Turbo, SFS General Purpose or OBS, see [docs/sfsturbo.md](docs/sfsturbo.md#installation), [docs/gpsfs.md](docs/gpsfs.md#installation) and [docs/obs.md](docs/obs.md#installation).
