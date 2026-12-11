@@ -49,6 +49,6 @@ CSI_TEST_VPC_ID=... go test -tags=functional ./test/functional/gpsfs -v -run 'Au
 
 Step-by-step scenarios for a running cluster:
 
-- [deploy/manual/evs](../deploy/manual/evs): filesystem, raw block, expansion, reclaim policy, snapshots, topology, encryption
+- [deploy/manual/evs](../deploy/manual/evs): filesystem, raw block, expansion, reclaim policy, snapshots, topology, encryption, General Purpose SSD V2
 - [deploy/manual/sfsturbo](../deploy/manual/sfsturbo): shared volume, expansion, reclaim policy, HPC and encryption
 - [deploy/manual/gpsfs](../deploy/manual/gpsfs): shared volume, static volumes, deletion of non-empty file systems

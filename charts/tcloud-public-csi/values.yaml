@@ -77,6 +77,10 @@ storageClass:
   # Default: WaitForFirstConsumer for EVS, Immediate for the others.
   volumeBindingMode: ""
   # Merged over the defaults: volumeType SSD for EVS, shareType STANDARD for SFS Turbo.
+  # EVS General Purpose SSD V2 also needs the provisioned performance, for example:
+  #   volumeType: GPSSD2
+  #   iops: 3000
+  #   throughput: 125
   parameters: {}
   mountOptions: []
 

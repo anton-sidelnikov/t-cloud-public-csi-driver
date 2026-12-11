@@ -15,7 +15,7 @@ Kubernetes [CSI](https://kubernetes-csi.github.io/docs/) driver for T Cloud Publ
 
 - Dynamic provisioning and deletion
 - Online volume expansion
-- EVS: raw block volumes, snapshots and restore, availability zone topology
+- EVS: raw block volumes, snapshots and restore, availability zone topology, General Purpose SSD V2 with provisioned IOPS and throughput
 - KMS encryption for EVS and SFS Turbo
 - SFS Turbo: Standard, Performance, Enhanced and HPC file systems
 - SFS Turbo: existing file systems and their directories as volumes, volume health monitoring

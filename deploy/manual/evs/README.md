@@ -6,6 +6,7 @@ Manual EVS validation is now split by scenario:
 - [snapshot](snapshot/README.md): ordered snapshot create and restore workflow
 - [topology](topology/README.md): availability zone autodetection and topology-aware provisioning
 - [kms](kms/README.md): KMS-encrypted volumes, snapshots, and restores
+- [gpssd2](gpssd2/README.md): General Purpose SSD V2 disks with provisioned IOPS and throughput
 
 Compatibility entrypoint:
 
