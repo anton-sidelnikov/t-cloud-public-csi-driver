@@ -218,6 +218,74 @@ func testCreateService(t *testing.T, api *fakeBlockStorage) *Service {
 	return &Service{cfg: config.Config{Timeout: time.Second}, blockStore: client}
 }
 
+func TestCreateGPSSD2Volume(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		job        string
+		wantError  string
+		snapshotID string
+	}{
+		{name: "success", job: `{"status":"SUCCESS","entities":{"volume_id":"vol-1"}}`},
+		{name: "restore", job: `{"status":"SUCCESS","entities":{"volume_id":"vol-1"}}`, snapshotID: "snap-1"},
+		{name: "failed job", job: `{"status":"FAIL","error_code":"EVS.123","fail_reason":"capacity unavailable"}`, wantError: "capacity unavailable"},
+		{name: "missing volume ID", job: `{"status":"SUCCESS"}`, wantError: "without a volume ID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /v3/project/cloudvolumes", func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Volume map[string]any `json:"volume"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				want := map[string]any{
+					"name": "pvc-1", "availability_zone": "eu-de-01", "volume_type": "GPSSD2",
+					"size": float64(10), "iops": float64(3000), "throughput": float64(125),
+				}
+				if tc.snapshotID != "" {
+					want["snapshot_id"] = tc.snapshotID
+				}
+				if !reflect.DeepEqual(body.Volume, want) {
+					t.Errorf("got create request %v, want %v", body.Volume, want)
+				}
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = fmt.Fprint(w, `{"job_id":"job-1"}`)
+			})
+			mux.HandleFunc("GET /v1/project/jobs/job-1", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = fmt.Fprint(w, tc.job)
+			})
+			mux.HandleFunc("GET /v3/project/volumes/vol-1", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = fmt.Fprint(w, `{"volume":{"id":"vol-1","status":"available","size":10,"volume_type":"GPSSD2"}}`)
+			})
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+			service := &Service{
+				cfg:        config.Config{Timeout: time.Second},
+				blockStore: &golangsdk.ServiceClient{ProviderClient: &golangsdk.ProviderClient{}, Endpoint: server.URL + "/v3/project/"},
+			}
+			got, err := service.CreateVolume(context.Background(), backend.CreateVolumeRequest{
+				Name: "pvc-1", AvailabilityZone: "eu-de-01", VolumeType: "GPSSD2", SizeBytes: 10 * gibibyte,
+				IOPS: 3000, Throughput: 125, SnapshotID: tc.snapshotID,
+			})
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("got error %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != "vol-1" || got.VolumeType != "GPSSD2" || got.SizeBytes != 10*gibibyte {
+				t.Fatalf("unexpected volume: %+v", got)
+			}
+		})
+	}
+}
+
 const testKMSKeyID = "0d0466b0-e727-4d9c-b35d-f84bb474a37f"
 
 func encryptedMetadata(keyID string) map[string]string {

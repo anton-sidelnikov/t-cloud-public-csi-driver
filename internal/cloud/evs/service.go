@@ -7,12 +7,14 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	golangsdk "github.com/opentelekomcloud/gophertelekomcloud"
 	"github.com/opentelekomcloud/gophertelekomcloud/openstack"
 	blocksnapshots "github.com/opentelekomcloud/gophertelekomcloud/openstack/blockstorage/v3/snapshots"
+	evsvolumes "github.com/opentelekomcloud/gophertelekomcloud/openstack/evs/v3/volumes"
 
 	"t-cloud-public-csi-driver/internal/backend"
 	backendevs "t-cloud-public-csi-driver/internal/backend/evs"
@@ -64,40 +66,26 @@ func NewService(cfg config.Config, authOpts golangsdk.AuthOptions) (*Service, er
 func (s *Service) CreateVolume(ctx context.Context, req backend.CreateVolumeRequest) (*backend.Volume, error) {
 	logger := s.loggerOrDefault().With("volume_name", req.Name, "availability_zone", req.AvailabilityZone, "volume_type", req.VolumeType, "size_gib", sizeBytesToGiB(req.SizeBytes))
 	logger.Info("creating EVS volume")
-	body := map[string]any{
-		"volume": map[string]any{
-			"name":              req.Name,
-			"size":              sizeBytesToGiB(req.SizeBytes),
-			"availability_zone": req.AvailabilityZone,
-			"volume_type":       req.VolumeType,
-			"description":       req.Description,
-			"metadata":          req.Metadata,
-		},
-	}
-	if req.SnapshotID != "" {
-		// A volume created from a snapshot inherits the encryption of the snapshot's source volume.
-		body["volume"].(map[string]any)["snapshot_id"] = req.SnapshotID
-	} else if req.KMSKeyID != "" {
-		metadata := maps.Clone(req.Metadata)
+	metadata := req.Metadata
+	// A volume created from a snapshot inherits the encryption of the snapshot's source volume.
+	if req.SnapshotID == "" && req.KMSKeyID != "" {
+		metadata = maps.Clone(metadata)
 		if metadata == nil {
 			metadata = map[string]string{}
 		}
 		metadata[backendevs.MetadataEncrypted] = "1"
 		metadata[backendevs.MetadataCMKID] = req.KMSKeyID
-		body["volume"].(map[string]any)["metadata"] = metadata
 	}
 
-	var resp struct {
-		Volume volumePayload `json:"volume"`
-	}
-	if err := s.doJSON(ctx, http.MethodPost, s.blockStore, s.blockStore.ServiceURL("volumes"), body, &resp); err != nil {
+	id, err := s.createVolumeID(ctx, req, metadata)
+	if err != nil {
 		logger.Error("create EVS volume request failed", "error", err)
 		return nil, err
 	}
-	logger = logger.With("volume_id", resp.Volume.ID)
+	logger = logger.With("volume_id", id)
 	logger.Info("waiting for EVS volume to become available")
 
-	volume, err := s.waitForVolumeStatus(ctx, resp.Volume.ID, "available")
+	volume, err := s.waitForVolumeStatus(ctx, id, "available")
 	if err != nil {
 		logger.Error("EVS volume did not become available", "error", err)
 		return nil, err
@@ -109,6 +97,85 @@ func (s *Service) CreateVolume(ctx context.Context, req backend.CreateVolumeRequ
 	logger.Info("EVS volume created", "status", volume.Status, "size_bytes", volume.SizeBytes)
 
 	return volume, nil
+}
+
+func (s *Service) createVolumeID(ctx context.Context, req backend.CreateVolumeRequest, metadata map[string]string) (string, error) {
+	if req.VolumeType == backendevs.VolumeTypeGPSSD2 {
+		return s.createGPSSD2Volume(ctx, req, metadata)
+	}
+
+	volume := map[string]any{
+		"name":              req.Name,
+		"size":              sizeBytesToGiB(req.SizeBytes),
+		"availability_zone": req.AvailabilityZone,
+		"volume_type":       req.VolumeType,
+		"description":       req.Description,
+		"metadata":          metadata,
+	}
+	if req.SnapshotID != "" {
+		volume["snapshot_id"] = req.SnapshotID
+	}
+	var resp struct {
+		Volume volumePayload `json:"volume"`
+	}
+	err := s.doJSON(ctx, http.MethodPost, s.blockStore, s.blockStore.ServiceURL("volumes"), map[string]any{"volume": volume}, &resp)
+	return resp.Volume.ID, err
+}
+
+func (s *Service) createGPSSD2Volume(ctx context.Context, req backend.CreateVolumeRequest, metadata map[string]string) (string, error) {
+	opts := evsvolumes.CreateOpts{
+		AvailabilityZone: req.AvailabilityZone,
+		VolumeType:       req.VolumeType,
+		Name:             req.Name,
+		Description:      req.Description,
+		Size:             int(sizeBytesToGiB(req.SizeBytes)),
+		SnapshotID:       req.SnapshotID,
+		Metadata:         metadata,
+		IOPS:             req.IOPS,
+		Throughput:       req.Throughput,
+	}
+	body, err := opts.ToVolumeCreateMap()
+	if err != nil {
+		return "", err
+	}
+
+	var resp evsvolumes.JobResponse
+	if err := s.doJSON(ctx, http.MethodPost, s.blockStore, s.blockStore.ServiceURL("cloudvolumes"), body, &resp); err != nil {
+		return "", err
+	}
+	if resp.JobID == "" {
+		return "", fmt.Errorf("EVS create volume response is missing a job ID")
+	}
+
+	// EVS exposes job status under v1 even when volume creation uses v3.
+	jobURL, err := url.Parse(s.blockStore.ServiceURL("jobs", resp.JobID))
+	if err != nil {
+		return "", fmt.Errorf("build EVS job URL: %w", err)
+	}
+	jobURL.Path = strings.Replace(jobURL.Path, "/v3/", "/v1/", 1)
+
+	jobCtx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	for jobCtx.Err() == nil {
+		var job evsvolumes.JobStatus
+		if err := s.doJSON(jobCtx, http.MethodGet, s.blockStore, jobURL.String(), nil, &job); err != nil {
+			return "", err
+		}
+		switch job.Status {
+		case "SUCCESS":
+			if job.Entities.VolumeID == "" {
+				return "", fmt.Errorf("EVS create volume job %s finished without a volume ID", resp.JobID)
+			}
+			return job.Entities.VolumeID, nil
+		case "FAIL":
+			return "", fmt.Errorf("EVS create volume job %s failed (%s): %s", resp.JobID, job.ErrorCode, job.FailReason)
+		}
+		select {
+		case <-jobCtx.Done():
+		case <-time.After(3 * time.Second):
+		}
+	}
+	return "", fmt.Errorf("waiting for EVS create volume job %s: %w", resp.JobID, jobCtx.Err())
 }
 
 // checkEncryption verifies that a new volume uses the requested KMS key. A volume restored

@@ -52,6 +52,43 @@ func TestPublishContextIncludesDevicePath(t *testing.T) {
 	}
 }
 
+func TestBuildCreateVolumeRequestGPSSD2(t *testing.T) {
+	tests := []struct {
+		name       string
+		parameters map[string]string
+		wantError  string
+	}{
+		{"valid", map[string]string{"volumeType": " gpssd2 ", "iops": " 3000 ", "throughput": "125"}, ""},
+		{"missing IOPS", map[string]string{"volumeType": "GPSSD2", "throughput": "125"}, "iops"},
+		{"missing throughput", map[string]string{"volumeType": "GPSSD2", "iops": "3000"}, "throughput"},
+		{"invalid IOPS", map[string]string{"volumeType": "GPSSD2", "iops": "fast", "throughput": "125"}, "iops"},
+		{"zero throughput", map[string]string{"volumeType": "GPSSD2", "iops": "3000", "throughput": "0"}, "throughput"},
+		{"legacy disk with IOPS", map[string]string{"volumeType": "SSD", "iops": "3000"}, "requires volumeType GPSSD2"},
+		{"legacy disk with throughput", map[string]string{"volumeType": "SSD", "throughput": "125"}, "requires volumeType GPSSD2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := New().BuildCreateVolumeRequest(config.Config{AvailabilityZone: "eu-de-01"}, &csi.CreateVolumeRequest{
+				Name:          "pvc-1",
+				CapacityRange: &csi.CapacityRange{RequiredBytes: 10 << 30},
+				Parameters:    tt.parameters,
+			})
+			if tt.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+					t.Fatalf("got error %v, want %q", err, tt.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.VolumeType != "GPSSD2" || got.IOPS != 3000 || got.Throughput != 125 {
+				t.Fatalf("unexpected volume type or performance: %+v", got)
+			}
+		})
+	}
+}
+
 func TestValidateVolumeCapabilityRejectsUnsupportedMode(t *testing.T) {
 	driver := New()
 

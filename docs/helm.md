@@ -52,6 +52,19 @@ Helm does not take over objects installed with `kubectl apply -k`. Do not instal
 
 All values: `helm show values oci://ghcr.io/anton-sidelnikov/charts/tcloud-public-csi`.
 
+For example, an EVS StorageClass with General Purpose SSD V2 disks, see [evs.md](evs.md#storageclass-parameters):
+
+```yaml
+backend: evs
+storageClass:
+  parameters:
+    volumeType: GPSSD2
+    iops: "3000"
+    throughput: "125"
+```
+
+The chart creates one StorageClass per release. Create further StorageClasses with the provisioner `csi.<backend>.tcloudpublic.com` separately.
+
 ## Upgrade and Uninstall
 
 Pass the same values as for the installation:

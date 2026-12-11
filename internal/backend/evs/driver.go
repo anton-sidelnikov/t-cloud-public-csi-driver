@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -20,9 +21,13 @@ const (
 	paramAvailabilityZone = "availabilityZone"
 	paramDescription      = "description"
 	paramFSType           = "csi.storage.k8s.io/fstype"
+	paramIOPS             = "iops"
 	paramKMSKeyID         = "kmsKeyId"
 	paramMetadataPrefix   = "metadata."
+	paramThroughput       = "throughput"
 	paramVolumeType       = "volumeType"
+
+	VolumeTypeGPSSD2 = "GPSSD2"
 
 	// MetadataEncrypted and MetadataCMKID are the EVS metadata keys that enable encryption.
 	MetadataEncrypted = "__system__encrypted"
@@ -83,6 +88,19 @@ func (d *Driver) BuildCreateVolumeRequest(cfg config.Config, req *csi.CreateVolu
 		return backend.CreateVolumeRequest{}, err
 	}
 
+	volumeType := params[paramVolumeType]
+	if strings.EqualFold(volumeType, VolumeTypeGPSSD2) {
+		volumeType = VolumeTypeGPSSD2
+	}
+	iops, err := performanceParameter(params, paramIOPS, volumeType)
+	if err != nil {
+		return backend.CreateVolumeRequest{}, err
+	}
+	throughput, err := performanceParameter(params, paramThroughput, volumeType)
+	if err != nil {
+		return backend.CreateVolumeRequest{}, err
+	}
+
 	zone, err := selectAvailabilityZone(params[paramAvailabilityZone], req.GetAccessibilityRequirements(), cfg.AvailabilityZone)
 	if err != nil {
 		return backend.CreateVolumeRequest{}, err
@@ -105,7 +123,9 @@ func (d *Driver) BuildCreateVolumeRequest(cfg config.Config, req *csi.CreateVolu
 		Name:             req.GetName(),
 		SizeBytes:        req.GetCapacityRange().GetRequiredBytes(),
 		AvailabilityZone: zone,
-		VolumeType:       params[paramVolumeType],
+		VolumeType:       volumeType,
+		IOPS:             iops,
+		Throughput:       throughput,
 		Description:      params[paramDescription],
 		Metadata:         metadata,
 		SnapshotID:       snapshotSourceID(req),
@@ -188,7 +208,9 @@ func validateAndNormalizeParameters(params map[string]string) (map[string]string
 		case key == paramAvailabilityZone,
 			key == paramDescription,
 			key == paramFSType,
+			key == paramIOPS,
 			key == paramKMSKeyID,
+			key == paramThroughput,
 			key == paramVolumeType:
 			normalized[key] = strings.TrimSpace(value)
 		case strings.HasPrefix(key, paramMetadataPrefix):
@@ -203,6 +225,22 @@ func validateAndNormalizeParameters(params map[string]string) (map[string]string
 	}
 
 	return normalized, nil
+}
+
+func performanceParameter(params map[string]string, key, volumeType string) (int, error) {
+	value, present := params[key]
+	if volumeType != VolumeTypeGPSSD2 {
+		if present {
+			return 0, fmt.Errorf("StorageClass parameter %s requires volumeType %s", key, VolumeTypeGPSSD2)
+		}
+		return 0, nil
+	}
+
+	number, err := strconv.Atoi(value)
+	if err != nil || number <= 0 {
+		return 0, fmt.Errorf("StorageClass parameter %s=%q must be a positive integer for volumeType %s", key, value, VolumeTypeGPSSD2)
+	}
+	return number, nil
 }
 
 func volumeMetadata(params map[string]string) map[string]string {

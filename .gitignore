@@ -32,3 +32,4 @@ coverage.out
 
 # Local task ledger
 /tasks.md
+secret.yaml

@@ -5,7 +5,7 @@ go 1.25.0
 require (
 	github.com/caarlos0/env/v11 v11.4.0
 	github.com/container-storage-interface/spec v1.12.0
-	github.com/opentelekomcloud/gophertelekomcloud v0.9.10
+	github.com/opentelekomcloud/gophertelekomcloud v0.9.11-0.20261209200754-a68e2348e7a6
 	golang.org/x/sys v0.40.0
 	google.golang.org/grpc v1.80.0
 	google.golang.org/protobuf v1.36.11
