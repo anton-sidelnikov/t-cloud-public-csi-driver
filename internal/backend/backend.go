@@ -64,6 +64,9 @@ type CreateVolumeRequest struct {
 	Description      string
 	Metadata         map[string]string
 	SnapshotID       string
+	// EVS GPSSD2 performance settings. Throughput is in MiB/s.
+	IOPS       int
+	Throughput int
 	// Network placement and encryption of file shares.
 	VPCID           string
 	SubnetID        string

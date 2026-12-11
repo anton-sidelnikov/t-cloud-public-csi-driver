@@ -34,7 +34,9 @@ Unknown parameters are rejected.
 
 | Parameter                   | Description                                                                                                                |
 |-----------------------------|----------------------------------------------------------------------------------------------------------------------------|
-| `volumeType`                | EVS disk type, for example `SSD`, `SAS`, `GPSSD`.                                                                          |
+| `volumeType`                | EVS disk type, for example `SSD`, `SAS`, `GPSSD`, or `GPSSD2` (General Purpose SSD V2).                                      |
+| `iops`                      | Provisioned I/O operations per second. Required for `GPSSD2`.                                                             |
+| `throughput`                | Provisioned throughput in MiB/s. Required for `GPSSD2`.                                                                    |
 | `availabilityZone`          | Zone of the disk. By default the zone of the node selected by the scheduler. Prefer `allowedTopologies` to restrict zones. |
 | `kmsKeyId`                  | ID of a KMS key to encrypt the disk, see [Encryption](#encryption).                                                        |
 | `description`               | Disk description.                                                                                                          |
@@ -44,6 +46,15 @@ Unknown parameters are rejected.
 Use `volumeBindingMode: WaitForFirstConsumer`, so that the disk is created in the zone of the pod's node.
 
 Example: [examples/evs/filesystem.yaml](../examples/evs/filesystem.yaml).
+
+For a General Purpose SSD V2 disk, set both performance parameters in the StorageClass:
+
+```yaml
+parameters:
+  volumeType: GPSSD2
+  iops: "3000"
+  throughput: "125"
+```
 
 ## Snapshots
 
